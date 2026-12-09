@@ -658,10 +658,12 @@ impl PostFx {
         let noise_view = noise_tex.create_view(&Default::default());
 
         let src = crate::gpu_caps::shader_for(device, include_str!("postfx.wgsl"));
+        let t_shader = std::time::Instant::now();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("postfx"),
             source: wgpu::ShaderSource::Wgsl(src.into()),
         });
+        eprintln!("[startup] postfx shader module: {} KB WGSL -> naga {} ms", src.len() >> 10, t_shader.elapsed().as_millis());
 
         let make_pipe = |label: &str,
                          fs: &str,

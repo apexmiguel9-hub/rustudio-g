@@ -290,6 +290,9 @@ pub fn wgpu_options(bench_mode: bool) -> egui_wgpu::WgpuConfiguration {
             // while the render thread freed a buffer).
             // WGPU_VALIDATION=1 / WGPU_DEBUG=1 still turn them on.
             setup.instance_descriptor.flags = egui_wgpu::wgpu::InstanceFlags::empty().with_env();
+            // Diagnostic: whether naga emits SPIR-V debug info (OpSource/OpLine),
+            // which the PowerVR shader compiler chokes on.
+            eprintln!("[startup] wgpu instance flags: {:?}", setup.instance_descriptor.flags);
             let descriptor = setup.device_descriptor.clone();
             // A real GPU before a software one, a native API before
             // OpenGL (gpu_caps::rank_adapters): on Windows an HD 4600's GL

@@ -23,6 +23,19 @@ use wgpu::util::DeviceExt;
 
 use rustudio_core::math::Xform;
 
+/// RUSTUDIO_PASS_LOG=1 (diagnostic build): print every frame, pipeline build
+/// and render pass to the log, to find the GPU work a driver dies on.
+fn pass_log(args: std::fmt::Arguments<'_>) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ON.get_or_init(|| std::env::var_os("RUSTUDIO_PASS_LOG").is_some()) {
+        eprintln!("[pass] {args}");
+    }
+}
+
+macro_rules! pass_log {
+    ($($arg:tt)*) => { pass_log(format_args!($($arg)*)) };
+}
+
 /// Main viewport scene buffer: Studio's R10G10B10A2_UNORM holding
 /// `sqrt(clamp(L * 0.25 * exposure, 0, 1))`, cutting MSAA bandwidth in half
 /// and blending opaque, decals, and see-through parts in one pass.
@@ -3040,10 +3053,17 @@ impl ViewportPipelines {
         let source = shader_source_opt(reduced, tight, storage_lights, full_mat, probe_bgl.is_some())
             .replace("const VIEWPORT_SAMPLES: i32 = 4;", &format!("const VIEWPORT_SAMPLES: i32 = {samples};"));
         let spec_base = std::sync::Arc::new(crate::gpu_caps::shader_for(device, &if samples == 1 { single_sample_shader(source) } else { source }));
+        let t_shader = Instant::now();
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(if probe_bgl.is_some() { "viewport pixel probe" } else { "viewport color and depth" }),
             source: wgpu::ShaderSource::Wgsl(spec_base.as_str().into()),
         });
+        eprintln!(
+            "[startup] viewport shader module: {} KB WGSL -> naga {} ms ({} sample(s))",
+            spec_base.len() >> 10,
+            t_shader.elapsed().as_millis(),
+            samples
+        );
         let layout = if let Some(pb) = probe_bgl {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("viewport probe"),
@@ -3300,7 +3320,8 @@ impl ViewportPipelines {
         bias: wgpu::DepthBiasState,
         format: wgpu::TextureFormat,
     ) -> wgpu::RenderPipeline {
-        crate::with_shader_stack(|| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        pass_log!("pipeline {label}: vs={vs} fs={fs} building");
+        let pipeline = crate::with_shader_stack(|| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(if fs.starts_with("fs_part") || fs.starts_with("fs_decal") { part_layout } else { layout }),
             vertex: wgpu::VertexState {
@@ -3334,7 +3355,9 @@ impl ViewportPipelines {
             }),
             multiview_mask: None,
             cache: crate::pipeline_cache::current(),
-        }))
+        }));
+        pass_log!("pipeline {label}: built");
+        pipeline
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -3938,6 +3961,7 @@ fn opaque_part_pipeline_inner(
         step_mode: wgpu::VertexStepMode::Instance,
         attributes: &wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 9 => Float32x4, 10 => Float32x4, 13 => Float32x4],
     };
+    pass_log!("pipeline parts-plain-spec building");
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("parts-plain-spec"),
         layout: Some(layout),
@@ -4914,6 +4938,7 @@ impl Renderer {
             bind_group_layouts: &[Some(&shadow_bgl), Some(&lshadow.face_layout)],
             immediate_size: 0,
         });
+        pass_log!("pipeline light shadow building");
         let lshadow_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("light shadow"),
             layout: Some(&lshadow_layout),
@@ -4954,6 +4979,7 @@ impl Renderer {
             bind_group_layouts: &[Some(&shadow_bgl), Some(&lshadow.face_layout), Some(&tex_layout)],
             immediate_size: 0,
         });
+        pass_log!("pipeline light shadow cutout building");
         let lshadow_cutout_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("light shadow cutout"),
             layout: Some(&lshadow_cutout_layout),
@@ -4996,6 +5022,7 @@ impl Renderer {
             bind_group_layouts: &[Some(&shadow_bgl), Some(&sun.pass_layout)],
             immediate_size: 0,
         });
+        pass_log!("pipeline shadow building");
         let shadow = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("shadow"),
             layout: Some(&shadow_layout),
@@ -5027,6 +5054,7 @@ impl Renderer {
             bind_group_layouts: &[Some(&shadow_bgl), Some(&sun.pass_layout), Some(&tex_layout)],
             immediate_size: 0,
         });
+        pass_log!("pipeline shadow cutout building");
         let shadow_cutout = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("shadow cutout"),
             layout: Some(&shadow_cutout_layout),
@@ -5093,6 +5121,7 @@ impl Renderer {
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Uint8x4, 3 => Uint8x4, 4 => Uint8x4, 5 => Float32x4],
         };
+        pass_log!("pipeline terrain shadow building");
         let terrain_shadow = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("terrain shadow"),
             layout: Some(&shadow_layout),
@@ -5119,6 +5148,7 @@ impl Renderer {
             multiview_mask: None,
             cache: crate::pipeline_cache::current(),
         });
+        pass_log!("pipeline terrain shadow back building");
         let terrain_shadow_back = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("terrain shadow"),
             layout: Some(&shadow_layout),
@@ -7904,6 +7934,11 @@ impl Renderer {
         size: [u32; 2],
         frame: &Frame,
     ) -> Option<egui::TextureId> {
+        {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static FRAMES: AtomicU64 = AtomicU64::new(0);
+            pass_log!("frame {} begin", FRAMES.fetch_add(1, Ordering::Relaxed));
+        }
         let svc_t0 = Instant::now();
         // (the last frame's post chain, had nobody recorded it)
         self.finish_frame(rs);
@@ -9584,6 +9619,7 @@ impl Renderer {
             }
         };
         let scene_pass = |encoder: &mut wgpu::CommandEncoder, label: &str, first: bool, last: bool, resolve: bool| {
+            pass_log!("scene pass {label} (first={first} last={last})");
             encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some(label),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -10210,6 +10246,7 @@ fn fs(@builtin(position) p: vec4<f32>) -> @builtin(frag_depth) f32 {
             bind_group_layouts: &[Some(&bgl)],
             immediate_size: 0,
         });
+        pass_log!("pipeline sun cache restore building");
         let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("sun cache restore"),
             layout: Some(&layout),

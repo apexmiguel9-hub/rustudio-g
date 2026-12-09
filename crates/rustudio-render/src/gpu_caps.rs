@@ -40,6 +40,12 @@ pub fn is_powervr_gpu(name: &str) -> bool {
 /// driver on launch (PowerVR Vulkan drivers and budget Android Vulkan drivers
 /// capped at <= 16 sampled textures per stage).
 pub fn skip_pipeline_cache(info: &wgpu::AdapterInfo, limits: &wgpu::Limits) -> bool {
+    // Diagnostic: RUSTUDIO_PIPELINE_CACHE=1 forces the driver cache on (and
+    // RUSTUDIO_PIPELINE_CACHE=0 forces it off) so a warm-cache run can be
+    // compared with a cold one without a rebuild.
+    if std::env::var_os("RUSTUDIO_PIPELINE_CACHE").is_some_and(|v| v != "0") {
+        return false;
+    }
     if info.backend != wgpu::Backend::Vulkan {
         return false;
     }
