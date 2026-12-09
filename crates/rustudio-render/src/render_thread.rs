@@ -164,13 +164,13 @@ fn submit_with_held(owner: &Owner, bufs: Vec<wgpu::CommandBuffer>, after: Option
     drop(h);
     let all = match held_owner {
         Some(o) if !o.same(owner) => {
-            o.queue.submit(held);
+            if std::env::var_os("RUSTUDIO_NO_SUBMIT").is_none() { o.queue.submit(held); }
             bufs
         }
         _ => held.into_iter().chain(bufs).collect(),
     };
     crate::diag_log::pass(format_args!("submit {} command buffer(s)", all.len()));
-    owner.queue.submit(all);
+    if std::env::var_os("RUSTUDIO_NO_SUBMIT").is_none() { owner.queue.submit(all); }
     crate::diag_log::pass(format_args!("submit returned"));
     afters.into_iter().chain(after).for_each(|a| a());
 }
@@ -185,7 +185,7 @@ pub fn finish(queue: &wgpu::Queue, encoders: Vec<wgpu::CommandEncoder>, after: O
         if let Some(o) = h.owner.take().filter(|o| !o.same(&owner)) {
             let held = std::mem::take(&mut h.bufs);
             let afters = std::mem::take(&mut h.after);
-            o.queue.submit(held);
+            if std::env::var_os("RUSTUDIO_NO_SUBMIT").is_none() { o.queue.submit(held); }
             afters.into_iter().for_each(|a| a());
         }
         h.owner = Some(owner);
