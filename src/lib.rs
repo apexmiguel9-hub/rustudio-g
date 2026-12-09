@@ -522,6 +522,13 @@ static PENDING_ANDROID_APP: std::sync::Mutex<Option<android_activity::AndroidApp
 /// Android `NativeActivity` entry point called from `crates/rustudio-android`.
 #[cfg(target_os = "android")]
 pub fn run_android(android_app: android_activity::AndroidApp) -> eframe::Result<()> {
+    // Test/diagnostic build: the adapter ranking demotes PowerVR Vulkan behind
+    // GLES, and GLES surface creation then fails on the BXM-8-256
+    // (EGL_BAD_ALLOC / "Invalid surface"). Force Vulkan so the vs_post PowerVR
+    // fix can be validated on the same path the official release uses.
+    if std::env::var_os("WGPU_BACKEND").is_none() {
+        std::env::set_var("WGPU_BACKEND", "vulkan");
+    }
     if let Ok(mut slot) = PENDING_ANDROID_APP.lock() {
         *slot = Some(android_app);
     }
