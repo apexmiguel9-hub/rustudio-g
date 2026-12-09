@@ -652,6 +652,7 @@ impl Renderer {
         let clear = wgpu::Color { r: (b[0] * b[0] * b[3]) as f64, g: (b[1] * b[1] * b[3]) as f64, b: (b[2] * b[2] * b[3]) as f64, a: b[3] as f64 };
         let multisampled = self.probe_samples > 1;
         {
+            crate::diag_log::pass(format_args!("render pass viewport frame"));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport frame"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -699,6 +700,7 @@ impl Renderer {
             }
         }
         {
+            crate::diag_log::pass(format_args!("render pass viewport frame out"));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport frame out"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {

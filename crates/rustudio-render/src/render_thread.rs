@@ -169,7 +169,9 @@ fn submit_with_held(owner: &Owner, bufs: Vec<wgpu::CommandBuffer>, after: Option
         }
         _ => held.into_iter().chain(bufs).collect(),
     };
+    crate::diag_log::pass(format_args!("submit {} command buffer(s)", all.len()));
     owner.queue.submit(all);
+    crate::diag_log::pass(format_args!("submit returned"));
     afters.into_iter().chain(after).for_each(|a| a());
 }
 

@@ -876,6 +876,7 @@ impl ForceFieldPass {
         });
 
         let count = inst_data.len() as u32;
+        crate::diag_log::pass(format_args!("render pass forcefield"));
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("forcefield"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

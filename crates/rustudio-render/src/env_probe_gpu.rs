@@ -196,6 +196,7 @@ impl ProbeGpu {
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&self.face_resolve_view) },
             ],
         });
+        crate::diag_log::pass(format_args!("render pass env probe"));
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("env probe"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

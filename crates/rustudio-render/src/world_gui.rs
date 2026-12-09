@@ -1739,6 +1739,7 @@ fn draw_mips(
             ],
         });
         let dst = level_view(l);
+        crate::diag_log::pass(format_args!("render pass world gui mip"));
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("world gui mip"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2958,6 +2959,7 @@ impl WorldGuiPass {
         let mut enc = rs.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("world gui") });
         let Some(up) = self.upload(rs, &mut enc, depth, batches, None, tone_curve, fog, fog_rgb, 1.0) else { return };
         {
+            crate::diag_log::pass(format_args!("render pass world gui"));
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("world gui"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -3023,6 +3025,7 @@ impl WorldGuiPass {
         // sqrt-encoded buffer, so world GUIs and effects blend directly into it
         // with zero intermediate texture VRAM or encode/decode passes.
         {
+            crate::diag_log::pass(format_args!("render pass effects"));
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("effects"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {

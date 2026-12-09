@@ -613,6 +613,7 @@ impl CloudsGpu {
         };
         queue.write_buffer(&self.buf, 0, bytemuck::bytes_of(&raw));
         let pass = |encoder: &mut wgpu::CommandEncoder, label: &str, view: &wgpu::TextureView, pipe: &wgpu::RenderPipeline, bg: &wgpu::BindGroup| {
+            crate::diag_log::pass(format_args!("render pass {label}"));
             let mut p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some(label),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {

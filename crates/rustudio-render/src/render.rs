@@ -25,15 +25,8 @@ use rustudio_core::math::Xform;
 
 /// RUSTUDIO_PASS_LOG=1 (diagnostic build): print every frame, pipeline build
 /// and render pass to the log, to find the GPU work a driver dies on.
-fn pass_log(args: std::fmt::Arguments<'_>) {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *ON.get_or_init(|| std::env::var_os("RUSTUDIO_PASS_LOG").is_some()) {
-        eprintln!("[pass] {args}");
-    }
-}
-
 macro_rules! pass_log {
-    ($($arg:tt)*) => { pass_log(format_args!($($arg)*)) };
+    ($($arg:tt)*) => { crate::diag_log::pass(format_args!($($arg)*)) };
 }
 
 /// Main viewport scene buffer: Studio's R10G10B10A2_UNORM holding
@@ -7935,9 +7928,9 @@ impl Renderer {
         frame: &Frame,
     ) -> Option<egui::TextureId> {
         {
-            use std::sync::atomic::{AtomicU64, Ordering};
-            static FRAMES: AtomicU64 = AtomicU64::new(0);
-            pass_log!("frame {} begin", FRAMES.fetch_add(1, Ordering::Relaxed));
+            use std::sync::atomic::Ordering;
+            crate::diag_log::FRAME.fetch_add(1, Ordering::Relaxed);
+            pass_log!("frame begin");
         }
         let svc_t0 = Instant::now();
         // (the last frame's post chain, had nobody recorded it)
@@ -8708,6 +8701,7 @@ impl Renderer {
             let max_shadow = SHADOW_SIZE.min(self.caps.limits.max_texture_dimension_2d.max(1));
             let side = self.sun.tile_side(cascade.tile).min(max_shadow);
             let depth_pass = |encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, label: &str| {
+                crate::diag_log::pass(format_args!("render pass {label}"));
                 let mut pass = encoder
                     .begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some(label),
@@ -9164,6 +9158,7 @@ impl Renderer {
                 let far_p = rustudio_core::mech::EVSM_POS_EXP.exp() as f64;
                 let far_n = -(-rustudio_core::mech::EVSM_NEG_EXP).exp() as f64;
                 let far_view = self.lshadow.far_tex.create_view(&Default::default());
+                crate::diag_log::pass(format_args!("render pass light shadow far"));
                 drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("light shadow far"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -9184,6 +9179,7 @@ impl Renderer {
             }
             let shadow_globals_bg = &self.shadow_globals_bg;
             fn face_pass<'e>(encoder: &'e mut wgpu::CommandEncoder, view: &wgpu::TextureView, depth: &wgpu::TextureView, globals: &wgpu::BindGroup, label: &str) -> wgpu::RenderPass<'e> {
+                crate::diag_log::pass(format_args!("render pass {label}"));
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some(label),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -9469,6 +9465,7 @@ impl Renderer {
                     queue.write_buffer(&self.probe.globals_buf, 0, bytemuck::bytes_of(&pg));
                     let face_planes = frustum(ordinary * view);
                     {
+                        crate::diag_log::pass(format_args!("render pass env probe face"));
                         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                             label: Some("env probe face"),
                             color_attachments: &[Some(self.probe.face_color())],
@@ -9620,6 +9617,7 @@ impl Renderer {
         };
         let scene_pass = |encoder: &mut wgpu::CommandEncoder, label: &str, first: bool, last: bool, resolve: bool| {
             pass_log!("scene pass {label} (first={first} last={last})");
+            crate::diag_log::pass(format_args!("render pass {label}"));
             encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some(label),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -9929,6 +9927,7 @@ impl Renderer {
             );
             crate::gpu_timing::mark(&mut encoder, "gpu: split scene copy");
             if water_seen || !water_runs.is_empty() || has_chunk_water {
+                crate::diag_log::pass(format_args!("render pass water"));
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("water"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -9986,6 +9985,7 @@ impl Renderer {
             }
             // A separate immutable snapshot prevents sampling an active depth attachment.
             if has_glass && !self.tight {
+                crate::diag_log::pass(format_args!("render pass glass depth snapshot"));
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("glass depth snapshot"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &target.glass_depth,
@@ -10035,6 +10035,7 @@ impl Renderer {
             // Downsample depth + encoded scene to half-res RGBA8_UNORM in one MRT pass
             // (matching Studio event 358 without copying the full-res scene buffer).
             {
+                crate::diag_log::pass(format_args!("render pass ssao depth"));
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("ssao depth"),
                     color_attachments: &[
@@ -10069,6 +10070,7 @@ impl Renderer {
             ];
             for (label, pipeline, bg, view, clear) in steps {
                 if label == "ssao apply" && (std::env::var_os("RUSTUDIO_TERRAIN_CAPTURE_NO_AO").is_some() || std::env::var_os("RUSTUDIO_TERRAIN_CAPTURE_ID").is_some()) { continue; }
+                crate::diag_log::pass(format_args!("render pass {label}"));
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some(label),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {

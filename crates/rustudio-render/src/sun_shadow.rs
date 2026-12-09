@@ -581,6 +581,7 @@ impl SunShadows {
         self.needs_clear = false;
         let far_p = mech::EVSM_POS_EXP.exp() as f64;
         let far_n = -(-mech::EVSM_NEG_EXP).exp() as f64;
+        crate::diag_log::pass(format_args!("render pass sun shadow atlas clear"));
         drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sun shadow atlas clear"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -650,6 +651,7 @@ impl SunShadows {
         let oy = c.origin[1] / self.scale;
         let t = tile as f32;
         fn begin<'a>(encoder: &'a mut wgpu::CommandEncoder, view: &wgpu::TextureView) -> wgpu::RenderPass<'a> {
+            crate::diag_log::pass(format_args!("render pass sun shadow blur"));
             encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("sun shadow blur"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {

@@ -1411,6 +1411,7 @@ impl PostFx {
                          dyn_off: u32,
                          tex_bg: &wgpu::BindGroup,
                          depth_bg: Option<&wgpu::BindGroup>| {
+            crate::diag_log::pass(format_args!("render pass {label}"));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some(label),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {

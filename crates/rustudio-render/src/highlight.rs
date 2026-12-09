@@ -661,6 +661,7 @@ impl HighlightPass {
             if h.on_top {
                 // AlwaysOnTop only needs a 1x single-sample mask directly into `one`:
                 // skips MSAA clear, 4x fill, MSAA resolve, and the depth-tested pass.
+                crate::diag_log::pass(format_args!("render pass highlight mask 1x"));
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("highlight mask 1x"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -678,6 +679,7 @@ impl HighlightPass {
                 draw_meshes(&mut pass);
             } else {
                 {
+                    crate::diag_log::pass(format_args!("render pass highlight mask"));
                     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some("highlight mask"),
                         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -695,6 +697,7 @@ impl HighlightPass {
                     draw_meshes(&mut pass);
                 }
                 {
+                    crate::diag_log::pass(format_args!("render pass highlight visible mask"));
                     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some("highlight visible mask"),
                         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -722,6 +725,7 @@ impl HighlightPass {
                 let lim = ((h.outline_px * 0.5).clamp(0.5, 32.0) + 1.0).ceil() as u32;
                 let yh0 = y.saturating_sub(lim);
                 let yh1 = (y + h_rect + lim).min(size[1]);
+                crate::diag_log::pass(format_args!("render pass highlight dist h"));
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("highlight dist h"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -741,6 +745,7 @@ impl HighlightPass {
                 pass.draw(0..3, 0..1);
             }
             {
+                crate::diag_log::pass(format_args!("render pass highlight composite"));
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("highlight composite"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {

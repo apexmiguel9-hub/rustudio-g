@@ -1544,6 +1544,7 @@ impl AdornPass {
 
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("adorn3d") });
         {
+            crate::diag_log::pass(format_args!("render pass adorn3d"));
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("adorn3d"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {

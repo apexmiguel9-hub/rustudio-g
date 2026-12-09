@@ -526,20 +526,38 @@ pub fn run_android(android_app: android_activity::AndroidApp) -> eframe::Result<
     // dir (writable over adb shell) into the process environment, so toggles
     // such as RUSTUDIO_PASS_LOG, RUSTUDIO_LOWEND or RUSTUDIO_NO_OCCLUSION can
     // be flipped without rebuilding the APK.
-    let test_env = "/sdcard/Android/data/io.github.rippelz.rustudio/files/test_env";
-    if let Ok(text) = std::fs::read_to_string(test_env) {
-        for line in text.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            if let Some((k, v)) = line.split_once('=') {
-                let (k, v) = (k.trim(), v.trim());
-                if k.starts_with("RUSTUDIO_") || k.starts_with("WGPU_") {
-                    log::warn!(target: "rustudio::test_env", "{k}={v}");
-                    std::env::set_var(k, v);
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(dir) = android_app.external_data_path() {
+        eprintln!("[test_env] external data path: {}", dir.display());
+        candidates.push(dir.join("test_env"));
+    }
+    for p in [
+        "/sdcard/Android/data/io.github.rippelz.rustudio/files/test_env",
+        "/storage/emulated/0/Android/data/io.github.rippelz.rustudio/files/test_env",
+        "/data/local/tmp/rustudio_test_env",
+    ] {
+        candidates.push(std::path::PathBuf::from(p));
+    }
+    for path in candidates {
+        match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                eprintln!("[test_env] reading {} ({} bytes)", path.display(), text.len());
+                for line in text.lines() {
+                    let line = line.trim();
+                    if line.is_empty() || line.starts_with('#') {
+                        continue;
+                    }
+                    if let Some((k, v)) = line.split_once('=') {
+                        let (k, v) = (k.trim(), v.trim());
+                        if k.starts_with("RUSTUDIO_") || k.starts_with("WGPU_") {
+                            eprintln!("[test_env] {k}={v}");
+                            std::env::set_var(k, v);
+                        }
+                    }
                 }
+                break;
             }
+            Err(e) => eprintln!("[test_env] {}: {e}", path.display()),
         }
     }
     // Test/diagnostic build: the adapter ranking demotes PowerVR Vulkan behind
