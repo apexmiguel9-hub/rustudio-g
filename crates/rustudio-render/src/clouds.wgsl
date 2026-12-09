@@ -166,9 +166,34 @@ fn fs_clouds_cover(in: ClOut) -> @location(0) vec4<f32> {
     let c = (((cam + l * t.x) + l * (t.y - t.x)) + (cu.dir_dist.xyz * cu.dir_dist.w) * 50.0).xz * 0.03125;
     let r = cu.cover.y * cu.cover.z;
     var sum = textureSampleLevel(cl_bsm, cl_rep, c, 0.0).y;
-    for (var i = 0; i < 27; i++) {
-        sum += textureSampleLevel(cl_bsm, cl_rep, c + CL_DISK[i] * r, 0.0).y;
-    }
+    // Unrolled: PowerVR BXM miscompiles dynamic const-array indexing.
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(0.54, 0.0) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(0.4368692, 0.31740406) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(0.16686918, 0.51357054) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(-0.16686918, 0.51357054) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(-0.4368692, 0.31740406) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(-0.54, 0.0) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(-0.4368692, -0.31740406) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(-0.16686918, -0.51357054) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(0.16686918, -0.51357054) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(0.4368692, -0.31740406) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(1.0, 0.0) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(0.9324722, 0.36124167) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(0.7390089, 0.67369562) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(0.44573835, 0.8951633) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(0.09226836, 0.99573416) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(-0.27366298, 0.96182567) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(-0.6026346, 0.7980172) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(-0.85021716, 0.52643216) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(-0.9829731, 0.18374951) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(-0.9829731, -0.18374951) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(-0.85021716, -0.52643216) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(-0.6026346, -0.7980172) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(-0.27366298, -0.96182567) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(0.09226836, -0.99573416) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(0.44573835, -0.8951633) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(0.7390089, -0.67369562) * r, 0.0).y;
+    sum += textureSampleLevel(cl_bsm, cl_rep, c + vec2<f32>(0.9324722, -0.36124167) * r, 0.0).y;
     let avg = sum * 0.035714287;
     return vec4<f32>(max(0.0, 1.0 - cu.cover.x * (avg * avg)));
 }

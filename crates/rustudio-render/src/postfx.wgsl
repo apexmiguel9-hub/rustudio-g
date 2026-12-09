@@ -110,8 +110,49 @@ fn fs_bloom_extract(in: PostOut) -> @location(0) vec4<f32> {
     // DownSampleGjoel8UVVS offsets in target texels (CB1[0].zw).
     let dst_texel = u.extra.xy;
     var acc = vec3<f32>(0.0);
-    for (var k = 0; k < 9; k++) {
-        let uv = uv_clamp(in.uv + GJOEL_OFFSETS[k] * dst_texel, src_dims);
+    // Unrolled: PowerVR BXM miscompiles dynamic const-array indexing.
+    {
+        let uv = uv_clamp(in.uv + vec2<f32>(0.0, 0.0) * dst_texel, src_dims);
+        let enc = sample_scene_encoded(uv);
+        acc += 4.0 * enc * enc;
+    }
+    {
+        let uv = uv_clamp(in.uv + vec2<f32>(0.75, 0.0) * dst_texel, src_dims);
+        let enc = sample_scene_encoded(uv);
+        acc += 4.0 * enc * enc;
+    }
+    {
+        let uv = uv_clamp(in.uv + vec2<f32>(-0.75, 0.0) * dst_texel, src_dims);
+        let enc = sample_scene_encoded(uv);
+        acc += 4.0 * enc * enc;
+    }
+    {
+        let uv = uv_clamp(in.uv + vec2<f32>(0.0, 0.75) * dst_texel, src_dims);
+        let enc = sample_scene_encoded(uv);
+        acc += 4.0 * enc * enc;
+    }
+    {
+        let uv = uv_clamp(in.uv + vec2<f32>(0.0, -0.75) * dst_texel, src_dims);
+        let enc = sample_scene_encoded(uv);
+        acc += 4.0 * enc * enc;
+    }
+    {
+        let uv = uv_clamp(in.uv + vec2<f32>(0.70512277, 0.70512277) * dst_texel, src_dims);
+        let enc = sample_scene_encoded(uv);
+        acc += 4.0 * enc * enc;
+    }
+    {
+        let uv = uv_clamp(in.uv + vec2<f32>(-0.70512277, -0.70512277) * dst_texel, src_dims);
+        let enc = sample_scene_encoded(uv);
+        acc += 4.0 * enc * enc;
+    }
+    {
+        let uv = uv_clamp(in.uv + vec2<f32>(0.70512277, -0.70512277) * dst_texel, src_dims);
+        let enc = sample_scene_encoded(uv);
+        acc += 4.0 * enc * enc;
+    }
+    {
+        let uv = uv_clamp(in.uv + vec2<f32>(-0.70512277, 0.70512277) * dst_texel, src_dims);
         let enc = sample_scene_encoded(uv);
         acc += 4.0 * enc * enc;
     }
@@ -126,8 +167,41 @@ fn fs_bloom_down(in: PostOut) -> @location(0) vec4<f32> {
     let src_dims = vec2<f32>(textureDimensions(tex0));
     let dst_texel = u.extra.xy;
     var acc = vec3<f32>(0.0);
-    for (var k = 0; k < 9; k++) {
-        let uv = uv_clamp(in.uv + GJOEL_OFFSETS[k] * dst_texel, src_dims);
+    // Unrolled: PowerVR BXM miscompiles dynamic const-array indexing.
+    {
+        let uv = uv_clamp(in.uv + vec2<f32>(0.0, 0.0) * dst_texel, src_dims);
+        acc += textureSampleLevel(tex0, samp_lin, uv, 0.0).rgb;
+    }
+    {
+        let uv = uv_clamp(in.uv + vec2<f32>(0.75, 0.0) * dst_texel, src_dims);
+        acc += textureSampleLevel(tex0, samp_lin, uv, 0.0).rgb;
+    }
+    {
+        let uv = uv_clamp(in.uv + vec2<f32>(-0.75, 0.0) * dst_texel, src_dims);
+        acc += textureSampleLevel(tex0, samp_lin, uv, 0.0).rgb;
+    }
+    {
+        let uv = uv_clamp(in.uv + vec2<f32>(0.0, 0.75) * dst_texel, src_dims);
+        acc += textureSampleLevel(tex0, samp_lin, uv, 0.0).rgb;
+    }
+    {
+        let uv = uv_clamp(in.uv + vec2<f32>(0.0, -0.75) * dst_texel, src_dims);
+        acc += textureSampleLevel(tex0, samp_lin, uv, 0.0).rgb;
+    }
+    {
+        let uv = uv_clamp(in.uv + vec2<f32>(0.70512277, 0.70512277) * dst_texel, src_dims);
+        acc += textureSampleLevel(tex0, samp_lin, uv, 0.0).rgb;
+    }
+    {
+        let uv = uv_clamp(in.uv + vec2<f32>(-0.70512277, -0.70512277) * dst_texel, src_dims);
+        acc += textureSampleLevel(tex0, samp_lin, uv, 0.0).rgb;
+    }
+    {
+        let uv = uv_clamp(in.uv + vec2<f32>(0.70512277, -0.70512277) * dst_texel, src_dims);
+        acc += textureSampleLevel(tex0, samp_lin, uv, 0.0).rgb;
+    }
+    {
+        let uv = uv_clamp(in.uv + vec2<f32>(-0.70512277, 0.70512277) * dst_texel, src_dims);
         acc += textureSampleLevel(tex0, samp_lin, uv, 0.0).rgb;
     }
     return vec4<f32>(acc * (1.0 / 9.0), 1.0);
@@ -362,8 +436,217 @@ fn fs_dof_cheap(in: PostOut) -> @location(0) vec4<f32> {
     let scale = vec2<f32>(dims.y / dims.x, 1.0) * 0.014;
     var sum = center * coc2;
     var weight = coc2;
-    for (var i = 0; i < 27; i++) {
-        let uv = in.uv + (DOF_CHEAP_DISK[i] * radius) * scale;
+    // Unrolled: PowerVR BXM miscompiles dynamic const-array indexing.
+    {
+        let uv = in.uv + (vec2<f32>(0.5400000215, 0.0) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.436869204, 0.3174040616) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.1668691784, 0.5135705471) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.1668691784, 0.5135705471) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.436869204, 0.3174040616) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.5400000215, 6.612874893e-17) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.436869204, -0.3174040616) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.1668691784, -0.5135705471) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.1668691784, -0.5135705471) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.436869204, -0.3174040616) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(1.0, 0.0) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.932472229, 0.3612416685) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.7390089035, 0.6736956239) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.4457383454, 0.8951632977) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.09226836264, 0.9957341552) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.2736629844, 0.9618256688) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.6026346087, 0.7980172038) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.8502171636, 0.5264321566) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.9829730988, 0.1837495118) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.9829730988, -0.1837495118) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.8502171636, -0.5264321566) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.6026346087, -0.7980172038) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.2736629844, -0.9618256688) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.09226836264, -0.9957341552) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.4457383454, -0.8951632977) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.7390089035, -0.6736956239) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.932472229, -0.3612416685) * radius) * scale;
         if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
             let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
             sum += tap * tap.a;
@@ -476,8 +759,625 @@ fn fs_dof_bokeh_far(in: PostOut) -> @location(0) vec4<f32> {
     let scale = vec2<f32>(dims.y / dims.x, 1.0) * 0.014;
     var sum = center * coc2;
     var weight = coc2;
-    for (var i = 0; i < 45; i++) {
-        let off = DOF_DISK[i] * radius;
+    // Unrolled: PowerVR BXM miscompiles dynamic const-array indexing.
+    {
+        let off = vec2<f32>(0.22490672767162322998046875, 0.16340430080890655517578125) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.085906721651554107666015625, 0.2643937170505523681640625) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.27799999713897705078125, 3.4044057403885696227487100973264e-17) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.085906721651554107666015625, -0.2643937170505523681640625) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(0.22490672767162322998046875, -0.16340430080890655517578125) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(0.540000021457672119140625, 0.0) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(0.436869204044342041015625, 0.3174040615558624267578125) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(0.16686917841434478759765625, 0.5135705471038818359375) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.16686917841434478759765625, 0.5135705471038818359375) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.436869204044342041015625, 0.3174040615558624267578125) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.540000021457672119140625, 6.6128748929759884316731399778178e-17) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.436869204044342041015625, -0.3174040615558624267578125) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.16686917841434478759765625, -0.5135705471038818359375) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(0.16686917841434478759765625, -0.5135705471038818359375) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(0.436869204044342041015625, -0.3174040615558624267578125) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(0.7651021480560302734375, 0.18858073651790618896484375) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(0.58982646465301513671875, 0.522540628910064697265625) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(0.279428660869598388671875, 0.7367928028106689453125) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.094982899725437164306640625, 0.78225457668304443359375) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.4476350247859954833984375, 0.64851129055023193359375) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.6977393627166748046875, 0.3662018477916717529296875) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.78799998760223388671875, 4.4644126152591019802973182351025e-16) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.6977393627166748046875, -0.3662018477916717529296875) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.4476350247859954833984375, -0.64851129055023193359375) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.094982899725437164306640625, -0.78225457668304443359375) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(0.279428660869598388671875, -0.7367928028106689453125) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(0.58982646465301513671875, -0.522540628910064697265625) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(0.7651021480560302734375, -0.18858073651790618896484375) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(1.0, 0.0) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(0.93247222900390625, 0.3612416684627532958984375) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(0.73900890350341796875, 0.673695623874664306640625) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(0.4457383453845977783203125, 0.8951632976531982421875) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(0.09226836264133453369140625, 0.995734155178070068359375) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.273662984371185302734375, 0.961825668811798095703125) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.602634608745574951171875, 0.798017203807830810546875) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.850217163562774658203125, 0.52643215656280517578125) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.9829730987548828125, 0.18374951183795928955078125) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.9829730987548828125, -0.18374951183795928955078125) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.850217163562774658203125, -0.52643215656280517578125) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.602634608745574951171875, -0.798017203807830810546875) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(-0.273662984371185302734375, -0.961825668811798095703125) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(0.09226836264133453369140625, -0.995734155178070068359375) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(0.4457383453845977783203125, -0.8951632976531982421875) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(0.73900890350341796875, -0.673695623874664306640625) * radius;
+        let uv = in.uv + off * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let cu = uv_clamp(uv, dims);
+            let tap = textureSampleLevel(tex0, samp_lin, cu, 0.0);
+            let mask = textureSampleLevel(tex1, samp_lin, cu, 0.0).r;
+            let avg_coc = 0.5 * (mask + tap.a);
+            if (avg_coc * avg_coc >= dot(off, off) * 0.995) {
+                sum += tap * avg_coc;
+                weight += avg_coc;
+            }
+        }
+    }
+    {
+        let off = vec2<f32>(0.93247222900390625, -0.3612416684627532958984375) * radius;
         let uv = in.uv + off * scale;
         if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
             let cu = uv_clamp(uv, dims);
@@ -505,8 +1405,361 @@ fn fs_dof_bokeh_near(in: PostOut) -> @location(0) vec4<f32> {
     let scale = vec2<f32>(dims.y / dims.x, 1.0) * 0.014;
     var sum = center;
     var weight = mask2;
-    for (var i = 0; i < 45; i++) {
-        let uv = in.uv + (DOF_DISK[i] * radius) * scale;
+    // Unrolled: PowerVR BXM miscompiles dynamic const-array indexing.
+    {
+        let uv = in.uv + (vec2<f32>(0.22490672767162322998046875, 0.16340430080890655517578125) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.085906721651554107666015625, 0.2643937170505523681640625) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.27799999713897705078125, 3.4044057403885696227487100973264e-17) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.085906721651554107666015625, -0.2643937170505523681640625) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.22490672767162322998046875, -0.16340430080890655517578125) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.540000021457672119140625, 0.0) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.436869204044342041015625, 0.3174040615558624267578125) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.16686917841434478759765625, 0.5135705471038818359375) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.16686917841434478759765625, 0.5135705471038818359375) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.436869204044342041015625, 0.3174040615558624267578125) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.540000021457672119140625, 6.6128748929759884316731399778178e-17) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.436869204044342041015625, -0.3174040615558624267578125) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.16686917841434478759765625, -0.5135705471038818359375) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.16686917841434478759765625, -0.5135705471038818359375) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.436869204044342041015625, -0.3174040615558624267578125) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.7651021480560302734375, 0.18858073651790618896484375) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.58982646465301513671875, 0.522540628910064697265625) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.279428660869598388671875, 0.7367928028106689453125) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.094982899725437164306640625, 0.78225457668304443359375) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.4476350247859954833984375, 0.64851129055023193359375) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.6977393627166748046875, 0.3662018477916717529296875) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.78799998760223388671875, 4.4644126152591019802973182351025e-16) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.6977393627166748046875, -0.3662018477916717529296875) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.4476350247859954833984375, -0.64851129055023193359375) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.094982899725437164306640625, -0.78225457668304443359375) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.279428660869598388671875, -0.7367928028106689453125) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.58982646465301513671875, -0.522540628910064697265625) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.7651021480560302734375, -0.18858073651790618896484375) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(1.0, 0.0) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.93247222900390625, 0.3612416684627532958984375) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.73900890350341796875, 0.673695623874664306640625) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.4457383453845977783203125, 0.8951632976531982421875) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.09226836264133453369140625, 0.995734155178070068359375) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.273662984371185302734375, 0.961825668811798095703125) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.602634608745574951171875, 0.798017203807830810546875) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.850217163562774658203125, 0.52643215656280517578125) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.9829730987548828125, 0.18374951183795928955078125) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.9829730987548828125, -0.18374951183795928955078125) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.850217163562774658203125, -0.52643215656280517578125) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.602634608745574951171875, -0.798017203807830810546875) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(-0.273662984371185302734375, -0.961825668811798095703125) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.09226836264133453369140625, -0.995734155178070068359375) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.4457383453845977783203125, -0.8951632976531982421875) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.73900890350341796875, -0.673695623874664306640625) * radius) * scale;
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
+            let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
+            sum += tap * tap.a;
+            weight += tap.a;
+        }
+    }
+    {
+        let uv = in.uv + (vec2<f32>(0.93247222900390625, -0.3612416684627532958984375) * radius) * scale;
         if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
             let tap = textureSampleLevel(tex0, samp_lin, uv_clamp(uv, dims), 0.0);
             sum += tap * tap.a;

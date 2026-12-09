@@ -118,11 +118,33 @@ fn fs_probe_conv(in: ProbeOut) -> @location(0) vec4<f32> {
                 let cc = coeff[base + 12 + k];
                 let cl = coeff[base + 18 + k];
                 let cw = coeff[base + 24 + k];
-                for (var c = 0; c < 4; c++) {
-                    let d = t * ca[c] + b * cb[c] + n * cc[c];
-                    let w = cw[c] * w_axis;
+                // Unrolled: PowerVR BXM miscompiles dynamic vector indexing.
+                {
+                    let d = t * ca.x + b * cb.x + n * cc.x;
+                    let w = cw.x * w_axis;
                     let dc = d / max(abs(d.x), max(abs(d.y), abs(d.z)));
-                    let lod = min(5.0, cl[c] + 0.75 * log2(dot(dc, dc)));
+                    let lod = min(5.0, cl.x + 0.75 * log2(dot(dc, dc)));
+                    acc += vec4<f32>(textureSampleLevel(env, env_sampler, dc, lod).rgb * w, w);
+                }
+                {
+                    let d = t * ca.y + b * cb.y + n * cc.y;
+                    let w = cw.y * w_axis;
+                    let dc = d / max(abs(d.x), max(abs(d.y), abs(d.z)));
+                    let lod = min(5.0, cl.y + 0.75 * log2(dot(dc, dc)));
+                    acc += vec4<f32>(textureSampleLevel(env, env_sampler, dc, lod).rgb * w, w);
+                }
+                {
+                    let d = t * ca.z + b * cb.z + n * cc.z;
+                    let w = cw.z * w_axis;
+                    let dc = d / max(abs(d.x), max(abs(d.y), abs(d.z)));
+                    let lod = min(5.0, cl.z + 0.75 * log2(dot(dc, dc)));
+                    acc += vec4<f32>(textureSampleLevel(env, env_sampler, dc, lod).rgb * w, w);
+                }
+                {
+                    let d = t * ca.w + b * cb.w + n * cc.w;
+                    let w = cw.w * w_axis;
+                    let dc = d / max(abs(d.x), max(abs(d.y), abs(d.z)));
+                    let lod = min(5.0, cl.w + 0.75 * log2(dot(dc, dc)));
                     acc += vec4<f32>(textureSampleLevel(env, env_sampler, dc, lod).rgb * w, w);
                 }
             }
