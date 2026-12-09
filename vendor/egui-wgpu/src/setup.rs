@@ -116,6 +116,16 @@ impl WgpuSetup {
                     }
                 }
 
+                // On Android, prefer Vulkan. The GLES backend can hit "surface already
+                // connected" / invalid-surface crashes on some devices (PowerVR) during
+                // surface configuration.
+                #[cfg(target_os = "android")]
+                {
+                    if backends.contains(wgpu::Backends::VULKAN) {
+                        backends = wgpu::Backends::VULKAN;
+                    }
+                }
+
                 log::debug!("Creating wgpu instance with backends {backends:?}");
                 let desc = &create_new.instance_descriptor;
                 let descriptor = wgpu::InstanceDescriptor {
