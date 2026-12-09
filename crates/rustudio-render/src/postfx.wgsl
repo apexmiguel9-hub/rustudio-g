@@ -55,14 +55,15 @@ struct PostOut {
 
 @vertex
 fn vs_post(@builtin(vertex_index) vid: u32) -> PostOut {
-    var p = array<vec2<f32>, 3>(
-        vec2<f32>(-1.0, -1.0),
-        vec2<f32>(3.0, -1.0),
-        vec2<f32>(-1.0, 3.0),
-    );
+    // PowerVR Vulkan (BXM-8-256) miscompiles dynamic indexing of a function-
+    // local array in a vertex shader (p[vid]); the first post-processing draw
+    // then hangs the GPU and the device is lost. Compute the full-screen
+    // triangle corners arithmetically instead (as vs_sky/vs_probe already do).
+    let x = f32(i32(vid & 1u) * 4 - 1);
+    let y = f32(i32(vid >> 1u) * 4 - 1);
     var out: PostOut;
-    out.pos = vec4<f32>(p[vid], 0.0, 1.0);
-    out.uv = vec2<f32>(p[vid].x * 0.5 + 0.5, 0.5 - p[vid].y * 0.5);
+    out.pos = vec4<f32>(x, y, 0.0, 1.0);
+    out.uv = vec2<f32>(x * 0.5 + 0.5, 0.5 - y * 0.5);
     return out;
 }
 
