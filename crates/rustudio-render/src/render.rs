@@ -7615,7 +7615,9 @@ impl Renderer {
             .post_encoder
             .take()
             .unwrap_or_else(|| rs.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("viewport post") }));
-        if let Some(target) = self.target.as_ref() {
+        if std::env::var_os("RUSTUDIO_NO_POSTFX").is_some() {
+            crate::diag_log::pass(format_args!("SKIP postfx encode (RUSTUDIO_NO_POSTFX)"));
+        } else if let Some(target) = self.target.as_ref() {
             // (its uniforms are written to the queue here, and land before
             // the submit that carries these commands)
             let probe = self.pixel_probe.is_recording().then_some(&self.pixel_probe);

@@ -61,6 +61,11 @@ fn prewarm_inner(device: &wgpu::Device, queue: &wgpu::Queue, key: Key, once: boo
     if single_thread_gpu() || device.adapter_info().backend == wgpu::Backend::Gl {
         return;
     }
+    // Diagnostic: RUSTUDIO_NO_PREWARM=1 keeps all GPU work on the drawing
+    // thread, matching the Android/iOS single-context rule.
+    if std::env::var_os("RUSTUDIO_NO_PREWARM").is_some() {
+        return;
+    }
     {
         let mut p = pool();
         if p.making.contains(&key) || p.ready.iter().any(|(k, _)| *k == key) || (once && p.served.contains(&key)) {
@@ -69,6 +74,7 @@ fn prewarm_inner(device: &wgpu::Device, queue: &wgpu::Queue, key: Key, once: boo
         p.making.push(key);
     }
     let (device, queue) = (device.clone(), queue.clone());
+    eprintln!("[prewarm] spawn {}x{} {:?} on another thread", key.width, key.height, key.format);
     let spawned = std::thread::Builder::new().name("gpu-prewarm".into()).spawn(move || {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("prewarmed"),
@@ -102,6 +108,7 @@ fn prewarm_inner(device: &wgpu::Device, queue: &wgpu::Queue, key: Key, once: boo
             });
         }
         queue.submit([enc.finish()]);
+        eprintln!("[prewarm] submitted {}x{}", key.width, key.height);
         let mut p = pool();
         p.making.retain(|k| *k != key);
         p.ready.push((key, texture));

@@ -670,7 +670,8 @@ impl PostFx {
                          fs: &str,
                          format: wgpu::TextureFormat,
                          blend: Option<wgpu::BlendState>| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            crate::diag_log::pass(format_args!("pipeline {label} ({fs}) building"));
+            let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pl_nod),
                 vertex: wgpu::VertexState {
@@ -694,7 +695,9 @@ impl PostFx {
                 }),
                 multiview_mask: None,
                 cache: crate::pipeline_cache::current(),
-            })
+            });
+            crate::diag_log::pass(format_args!("pipeline {label} ({fs}) built"));
+            pipe
         };
 
         let additive = Some(wgpu::BlendState {
@@ -833,7 +836,8 @@ impl PostFx {
                 source: wgpu::ShaderSource::Wgsl(src.into()),
             });
             let make = |label: &str, fs: &str, format: wgpu::TextureFormat| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                crate::diag_log::pass(format_args!("pipeline {label} ({fs}) building"));
+                let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: Some(pl),
                     vertex: wgpu::VertexState {
@@ -857,7 +861,9 @@ impl PostFx {
                     }),
                     multiview_mask: None,
                     cache: crate::pipeline_cache::current(),
-                })
+                });
+                crate::diag_log::pass(format_args!("pipeline {label} ({fs}) built"));
+                pipe
             };
             DepthPipelines {
                 sunrays_depth: make("postfx sunrays depth", "fs_sunrays_depth", wgpu::TextureFormat::R16Float),
