@@ -1117,11 +1117,15 @@ fn light_grid_sun(world: vec3<f32>, n: vec3<f32>) -> f32 {
 /// (DefaultUnified*FS HQ, Studio measurements "Environment light and AO").
 fn env_cube(n: vec3<f32>, sky: f32) -> vec3<f32> {
     let w = n * n;
-    let x = select(1, 0, n.x > 0.0);
-    let y = select(3, 2, n.y > 0.0);
-    let z = select(5, 4, n.z > 0.0);
-    let outside = g.env[x].rgb * w.x + g.env[y].rgb * w.y + g.env[z].rgb * w.z;
-    let inside = g.env_indoor[x].rgb * w.x + g.env_indoor[y].rgb * w.y + g.env_indoor[z].rgb * w.z;
+    // Avoid dynamic uniform-array indexing on PowerVR.
+    let ex = select(g.env[1].rgb, g.env[0].rgb, n.x > 0.0);
+    let ey = select(g.env[3].rgb, g.env[2].rgb, n.y > 0.0);
+    let ez = select(g.env[5].rgb, g.env[4].rgb, n.z > 0.0);
+    let ix = select(g.env_indoor[1].rgb, g.env_indoor[0].rgb, n.x > 0.0);
+    let iy = select(g.env_indoor[3].rgb, g.env_indoor[2].rgb, n.y > 0.0);
+    let iz = select(g.env_indoor[5].rgb, g.env_indoor[4].rgb, n.z > 0.0);
+    let outside = ex * w.x + ey * w.y + ez * w.z;
+    let inside = ix * w.x + iy * w.y + iz * w.z;
     return mix(inside, outside, sky);
 }
 
@@ -2781,18 +2785,53 @@ struct TerrainParams {
 
 // Studio's 18 projection axes (terrain.rs AXIS_U / AXIS_V: its CB2 axisU /
 // axisV, 0.7 on the diagonals): 0–7 the XZ plane, 8–12 up, 13–17 down.
-const TERRAIN_U = array<vec3<f32>, 18>(
-    vec3<f32>(0.0, 0.0, -1.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0),
-    vec3<f32>(0.7, 0.0, -0.7), vec3<f32>(-0.7, 0.0, -0.7), vec3<f32>(0.7, 0.0, 0.7), vec3<f32>(-0.7, 0.0, 0.7),
-    vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(-0.7, 0.7, 0.0), vec3<f32>(-0.7, -0.7, 0.0), vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0),
-    vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(-0.7, -0.7, 0.0), vec3<f32>(-0.7, 0.7, 0.0), vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0),
-);
-const TERRAIN_V = array<vec3<f32>, 18>(
-    vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0),
-    vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0),
-    vec3<f32>(0.0, 0.0, -1.0), vec3<f32>(0.0, 0.0, -1.0), vec3<f32>(0.0, 0.0, -1.0), vec3<f32>(0.0, 0.7, -0.7), vec3<f32>(0.0, -0.7, -0.7),
-    vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.7, 0.7), vec3<f32>(0.0, -0.7, 0.7),
-);
+// PowerVR BXM miscompiles dynamic const-array indexing; use switch lookup.
+fn terrain_u(i: u32) -> vec3<f32> {
+    switch i {
+        case 0u: { return vec3<f32>(0.0, 0.0, -1.0); }
+        case 1u: { return vec3<f32>(0.0, 0.0, 1.0); }
+        case 2u: { return vec3<f32>(1.0, 0.0, 0.0); }
+        case 3u: { return vec3<f32>(-1.0, 0.0, 0.0); }
+        case 4u: { return vec3<f32>(0.7, 0.0, -0.7); }
+        case 5u: { return vec3<f32>(-0.7, 0.0, -0.7); }
+        case 6u: { return vec3<f32>(0.7, 0.0, 0.7); }
+        case 7u: { return vec3<f32>(-0.7, 0.0, 0.7); }
+        case 8u: { return vec3<f32>(-1.0, 0.0, 0.0); }
+        case 9u: { return vec3<f32>(-0.7, 0.7, 0.0); }
+        case 10u: { return vec3<f32>(-0.7, -0.7, 0.0); }
+        case 11u: { return vec3<f32>(-1.0, 0.0, 0.0); }
+        case 12u: { return vec3<f32>(-1.0, 0.0, 0.0); }
+        case 13u: { return vec3<f32>(-1.0, 0.0, 0.0); }
+        case 14u: { return vec3<f32>(-0.7, -0.7, 0.0); }
+        case 15u: { return vec3<f32>(-0.7, 0.7, 0.0); }
+        case 16u: { return vec3<f32>(-1.0, 0.0, 0.0); }
+        case 17u: { return vec3<f32>(-1.0, 0.0, 0.0); }
+        default: { return vec3<f32>(-1.0, 0.0, 0.0); }
+    }
+}
+fn terrain_v(i: u32) -> vec3<f32> {
+    switch i {
+        case 0u: { return vec3<f32>(0.0, -1.0, 0.0); }
+        case 1u: { return vec3<f32>(0.0, -1.0, 0.0); }
+        case 2u: { return vec3<f32>(0.0, -1.0, 0.0); }
+        case 3u: { return vec3<f32>(0.0, -1.0, 0.0); }
+        case 4u: { return vec3<f32>(0.0, -1.0, 0.0); }
+        case 5u: { return vec3<f32>(0.0, -1.0, 0.0); }
+        case 6u: { return vec3<f32>(0.0, -1.0, 0.0); }
+        case 7u: { return vec3<f32>(0.0, -1.0, 0.0); }
+        case 8u: { return vec3<f32>(0.0, 0.0, -1.0); }
+        case 9u: { return vec3<f32>(0.0, 0.0, -1.0); }
+        case 10u: { return vec3<f32>(0.0, 0.0, -1.0); }
+        case 11u: { return vec3<f32>(0.0, 0.7, -0.7); }
+        case 12u: { return vec3<f32>(0.0, -0.7, -0.7); }
+        case 13u: { return vec3<f32>(0.0, 0.0, 1.0); }
+        case 14u: { return vec3<f32>(0.0, 0.0, 1.0); }
+        case 15u: { return vec3<f32>(0.0, 0.0, 1.0); }
+        case 16u: { return vec3<f32>(0.0, 0.7, 0.7); }
+        case 17u: { return vec3<f32>(0.0, -0.7, 0.7); }
+        default: { return vec3<f32>(0.0, -1.0, 0.0); }
+    }
+}
 
 /// A corner's texture coordinate at `p` (SmoothCluster VS): (P·U, P·V) ×
 /// tiling, turned by (r/128 − 1) × rotation and moved by
@@ -2800,7 +2839,7 @@ const TERRAIN_V = array<vec3<f32>, 18>(
 fn terrain_uv(p: vec3<f32>, pal: u32, axis: u32, rnd: u32) -> vec2<f32> {
     let a = tp.p[pal * 4u];
     let i = min(axis, 17u);
-    let uv = vec2<f32>(dot(p, TERRAIN_U[i]), dot(p, TERRAIN_V[i])) * a.x;
+    let uv = vec2<f32>(dot(p, terrain_u(i)), dot(p, terrain_v(i))) * a.x;
     let r = (f32(rnd) / 128.0 - 1.0) * a.z;
     let turned = uv * sqrt(max(1.0 - r * r, 0.0)) + uv.yx * vec2<f32>(r, -r);
     let k = f32(rnd);
@@ -2966,12 +3005,9 @@ fn fs_grass(in: GrassOut) -> @location(0) vec4<f32> {
     let lg = light_grid_channels(in.world, grid_n);
     let sv = lg.x;
     let grass_shadow = select(1.0, sun_visibility_with_voxel(in.world, in.world, lg.y) * sun_cover(), g.env_spec.z > 0.5);
-    var grass_indoor = vec3<f32>(0.0);
-    var grass_sky = vec3<f32>(0.0);
-    for (var i = 0u; i < 6u; i += 1u) {
-        grass_indoor += g.env_indoor[i].rgb / 6.0;
-        grass_sky += g.env[i].rgb / 6.0;
-    }
+    // Unrolled: avoid dynamic uniform-array indexing on PowerVR.
+    let grass_indoor = (g.env_indoor[0].rgb + g.env_indoor[1].rgb + g.env_indoor[2].rgb + g.env_indoor[3].rgb + g.env_indoor[4].rgb + g.env_indoor[5].rgb) / 6.0;
+    let grass_sky = (g.env[0].rgb + g.env[1].rgb + g.env[2].rgb + g.env[3].rgb + g.env[4].rgb + g.env[5].rgb) / 6.0;
     let grass_ambient = g.ambient.rgb + grass_indoor;
     let grass_outdoor = g.outdoor.rgb + grass_sky - grass_indoor;
     var grass_c = albedo * albedo * (grass_ambient + grass_outdoor * sv + in.grass_direct * grass_shadow);

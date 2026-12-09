@@ -103,7 +103,12 @@ fn fs_probe_conv(in: ProbeOut) -> @location(0) vec4<f32> {
         let hi = i >> 1;
         let first = (1 - (i & 1)) - hi;
         let second = 2 - hi;
-        let w_axis = (max(a[first], a[second]) - 0.75) * 4.0;
+        var a1: f32 = a.x;
+        var a2: f32 = a.y;
+        if (i == 0) { a1 = a.y; a2 = a.z; }
+        else if (i == 1) { a1 = a.x; a2 = a.z; }
+        else { a1 = a.x; a2 = a.y; }
+        let w_axis = (max(a1, a2) - 0.75) * 4.0;
         if (w_axis > 0.0) {
             var axis = vec3<f32>(0.0, 0.0, 1.0);
             if (i == 0) { axis = vec3<f32>(1.0, 0.0, 0.0); }

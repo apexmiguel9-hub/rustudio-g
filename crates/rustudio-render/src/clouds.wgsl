@@ -34,6 +34,60 @@ struct CloudsU {
 // CloudsWindFS's phase table (48 entries over (0.5 + 0.5 cos θ) × 46.5).
 const CL_PHASE = array<f32, 48>(15.717910, 12.894090, 7.719984, 5.107763, 3.957092, 3.128542, 2.467976, 1.940606, 1.519268, 1.172060, 0.906811, 0.696639, 0.530980, 0.403742, 0.304674, 0.230043, 0.172465, 0.128985, 0.096062, 0.072035, 0.054671, 0.041893, 0.032902, 0.026549, 0.022501, 0.020169, 0.018803, 0.018286, 0.018086, 0.022949, 0.028057, 0.033098, 0.033073, 0.036000, 0.051087, 0.108068, 0.172808, 0.207800, 0.132369, 0.111766, 0.110401, 0.105231, 0.104189, 0.108498, 0.127474, 0.207567, 0.319779, 0.467940);
 
+fn cl_phase(i: i32) -> f32 {
+    switch i {
+        case 0: { return 15.717910; }
+        case 1: { return 12.894090; }
+        case 2: { return 7.719984; }
+        case 3: { return 5.107763; }
+        case 4: { return 3.957092; }
+        case 5: { return 3.128542; }
+        case 6: { return 2.467976; }
+        case 7: { return 1.940606; }
+        case 8: { return 1.519268; }
+        case 9: { return 1.172060; }
+        case 10: { return 0.906811; }
+        case 11: { return 0.696639; }
+        case 12: { return 0.530980; }
+        case 13: { return 0.403742; }
+        case 14: { return 0.304674; }
+        case 15: { return 0.230043; }
+        case 16: { return 0.172465; }
+        case 17: { return 0.128985; }
+        case 18: { return 0.096062; }
+        case 19: { return 0.072035; }
+        case 20: { return 0.054671; }
+        case 21: { return 0.041893; }
+        case 22: { return 0.032902; }
+        case 23: { return 0.026549; }
+        case 24: { return 0.022501; }
+        case 25: { return 0.020169; }
+        case 26: { return 0.018803; }
+        case 27: { return 0.018286; }
+        case 28: { return 0.018086; }
+        case 29: { return 0.022949; }
+        case 30: { return 0.028057; }
+        case 31: { return 0.033098; }
+        case 32: { return 0.033073; }
+        case 33: { return 0.036000; }
+        case 34: { return 0.051087; }
+        case 35: { return 0.108068; }
+        case 36: { return 0.172808; }
+        case 37: { return 0.207800; }
+        case 38: { return 0.132369; }
+        case 39: { return 0.111766; }
+        case 40: { return 0.110401; }
+        case 41: { return 0.105231; }
+        case 42: { return 0.104189; }
+        case 43: { return 0.108498; }
+        case 44: { return 0.127474; }
+        case 45: { return 0.207567; }
+        case 46: { return 0.319779; }
+        case 47: { return 0.467940; }
+        default: { return 0.467940; }
+    }
+}
+
 // CloudsSunCoverFS's 28 taps: the centre, 10 at radius 0.54, 17 on the unit circle.
 const CL_DISK = array<vec2<f32>, 27>(
     vec2<f32>(0.54, 0.0), vec2<f32>(0.4368692, 0.31740406), vec2<f32>(0.16686918, 0.51357054), vec2<f32>(-0.16686918, 0.51357054), vec2<f32>(-0.4368692, 0.31740406),
@@ -215,7 +269,7 @@ fn fs_clouds_wind(in: ClOut) -> @location(0) vec4<f32> {
     let mu = dot(ldir, dir);
     let fi = (0.5 + 0.5 * mu) * 46.5;
     let ii = clamp(i32(fi), 0, 46);
-    let ph = mix(CL_PHASE[ii], CL_PHASE[ii + 1], fract(fi));
+    let ph = mix(cl_phase(ii), cl_phase(ii + 1), fract(fi));
     let ph8 = ph * 0.125;
     var entry = cam + dir * t0;
     entry.y = 0.0;
