@@ -9656,7 +9656,7 @@ impl Renderer {
                 unbind();
             }
         };
-        {
+        if std::env::var_os("RUSTUDIO_NO_SCENE").is_none() {
             // When `!split`, the entire scene (opaque, terrain, grass, sky,
             // cutouts, decals, see-through, lines) renders in one MSAA pass
             // and discards the MSAA color buffer after resolving to `hdr_view`.
