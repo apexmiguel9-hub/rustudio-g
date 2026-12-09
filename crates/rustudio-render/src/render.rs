@@ -5383,6 +5383,18 @@ impl Renderer {
                 }
             }
         }
+
+        // DIAGNOSTIC (PowerVR Vulkan): warm up the driver's first submission
+        // before any real frame is submitted, so the first `vkQueueSubmit` of
+        // the session doesn't take the device down (PowerVR BXM-8-256 device
+        // lost on the first frame after entering a template).
+        {
+            let encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("rustudio warm-up"),
+            });
+            queue.submit(std::iter::once(encoder.finish()));
+            device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(std::time::Duration::from_secs(5)) });
+        }
         r
     }
 
