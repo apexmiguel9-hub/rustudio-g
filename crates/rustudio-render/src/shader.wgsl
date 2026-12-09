@@ -828,17 +828,24 @@ const MAT_PARAM_LAYERS: u32 = 128u;
 //#endif
 
 /// The detiling noise at `uv`, bilinear and wrapping like Studio's sampler.
+fn detile_texel(i: vec2<i32>, k: vec2<i32>) -> f32 {
+    let c = (i + k) & vec2<i32>(31);
+    let n = u32(c.y * 32 + c.x);
+    return mat_params[5u * MAT_PARAM_LAYERS + n / 4u][n % 4u];
+}
+
 fn detile_noise(uv: vec2<f32>) -> f32 {
+    // PowerVR Vulkan (BXM-8-256) miscompiles dynamic indexing of a function-
+    // local array (`var v: array<f32,4>; v[k]`): the shader then hangs or
+    // reads garbage. Index the four texels directly instead (as vs_post).
     let p = uv * 32.0 - vec2<f32>(0.5);
     let f = fract(p);
     let i = vec2<i32>(floor(p));
-    var v: array<f32, 4>;
-    for (var k = 0; k < 4; k++) {
-        let c = (i + vec2<i32>(k & 1, k >> 1)) & vec2<i32>(31);
-        let n = u32(c.y * 32 + c.x);
-        v[k] = mat_params[5u * MAT_PARAM_LAYERS + n / 4u][n % 4u];
-    }
-    return mix(mix(v[0], v[1], f.x), mix(v[2], v[3], f.x), f.y);
+    let v0 = detile_texel(i, vec2<i32>(0, 0));
+    let v1 = detile_texel(i, vec2<i32>(1, 0));
+    let v2 = detile_texel(i, vec2<i32>(0, 1));
+    let v3 = detile_texel(i, vec2<i32>(1, 1));
+    return mix(mix(v0, v1, f.x), mix(v2, v3, f.x), f.y);
 }
 
 // Point/wrap Wang index, DDS channels L and A exposed as RG by Studio.
@@ -3416,12 +3423,16 @@ fn bloom_scene_sample(uv: vec2<f32>) -> vec3<f32> {
     let p = uv * vec2<f32>(dim) - vec2<f32>(0.5);
     let base = vec2<i32>(floor(p));
     let f = fract(p);
-    var taps: array<vec3<f32>,4>;
-    for(var i=0;i<4;i++) {
-        let q = clamp(base+vec2<i32>(i&1,i>>1),vec2<i32>(0),dim-vec2<i32>(1));
-        taps[i] = sqrt(clamp(textureLoad(hdr_tex,q,0).rgb*g.params.y*0.25,vec3<f32>(0.0),vec3<f32>(1.0)));
-    }
-    let encoded = mix(mix(taps[0],taps[1],f.x),mix(taps[2],taps[3],f.x),f.y);
+    // No local array: PowerVR Vulkan miscompiles `taps[i]` (see detile_noise).
+    let q0 = clamp(base+vec2<i32>(0,0),vec2<i32>(0),dim-vec2<i32>(1));
+    let q1 = clamp(base+vec2<i32>(1,0),vec2<i32>(0),dim-vec2<i32>(1));
+    let q2 = clamp(base+vec2<i32>(0,1),vec2<i32>(0),dim-vec2<i32>(1));
+    let q3 = clamp(base+vec2<i32>(1,1),vec2<i32>(0),dim-vec2<i32>(1));
+    let t0 = sqrt(clamp(textureLoad(hdr_tex,q0,0).rgb*g.params.y*0.25,vec3<f32>(0.0),vec3<f32>(1.0)));
+    let t1 = sqrt(clamp(textureLoad(hdr_tex,q1,0).rgb*g.params.y*0.25,vec3<f32>(0.0),vec3<f32>(1.0)));
+    let t2 = sqrt(clamp(textureLoad(hdr_tex,q2,0).rgb*g.params.y*0.25,vec3<f32>(0.0),vec3<f32>(1.0)));
+    let t3 = sqrt(clamp(textureLoad(hdr_tex,q3,0).rgb*g.params.y*0.25,vec3<f32>(0.0),vec3<f32>(1.0)));
+    let encoded = mix(mix(t0,t1,f.x),mix(t2,t3,f.x),f.y);
     return 4.0*encoded*encoded;
 }
 
