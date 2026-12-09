@@ -659,11 +659,12 @@ impl PostFx {
 
         let src = crate::gpu_caps::shader_for(device, include_str!("postfx.wgsl"));
         let t_shader = std::time::Instant::now();
+        let src_kb = src.len() >> 10;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("postfx"),
             source: wgpu::ShaderSource::Wgsl(src.into()),
         });
-        eprintln!("[startup] postfx shader module: {} KB WGSL -> naga {} ms", src.len() >> 10, t_shader.elapsed().as_millis());
+        eprintln!("[startup] postfx shader module: {src_kb} KB WGSL -> naga {} ms", t_shader.elapsed().as_millis());
 
         let make_pipe = |label: &str,
                          fs: &str,
