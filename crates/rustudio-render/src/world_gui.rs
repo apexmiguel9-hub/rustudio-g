@@ -1449,13 +1449,14 @@ pub struct WorldGuiPass {
     frame: u64,
     /// Effects (`effects`): their pipeline into the square-root buffer,
     /// the fill / square-back passes, and the buffer sized to the view.
-    /// Optional for diagnostic isolation (RUSTUDIO_WGUI_FX=no_gui_effects). Default: Some.
+    /// Optional for diagnostic isolation (wgui_diag). Default: Some.
     fx_pipeline: Option<wgpu::RenderPipeline>,
     /// Effects (FxFrame): beams / trails, particles, legacy sparkles, and
     /// legacy curve particles (additive, premultiplied crazy, lit modulate).
-    strip_pipeline: wgpu::RenderPipeline,
-    particle_pipeline: wgpu::RenderPipeline,
-    /// Optional for diagnostic isolation (RUSTUDIO_WGUI_FX). Default: Some.
+    /// Optional for diagnostic isolation (wgui_diag). Default: Some.
+    strip_pipeline: Option<wgpu::RenderPipeline>,
+    particle_pipeline: Option<wgpu::RenderPipeline>,
+    /// Optional for diagnostic isolation (wgui_diag). Default: Some.
     sparkles_pipeline: Option<wgpu::RenderPipeline>,
     curve_add_pipeline: Option<wgpu::RenderPipeline>,
     curve_crazy_pipeline: Option<wgpu::RenderPipeline>,
@@ -1463,8 +1464,8 @@ pub struct WorldGuiPass {
     /// SurfaceGuis kept on the GPU (`SurfaceRun`): their pipelines into the
     /// shown view (`draw`) and the R10G10B10A2 scene buffer (`effects`); the
     /// kept meshes; and the frame's placements (a storage binding: never
-    /// empty).
-    surface_pipelines: [wgpu::RenderPipeline; 2],
+    /// empty). Optional for diagnostic isolation (wgui_diag). Default: Some.
+    surface_pipelines: [Option<wgpu::RenderPipeline>; 2],
     surface: SurfaceStore,
     places: wgpu::Buffer,
     /// The frame's local lights (render.rs lights_buf) and how many.
@@ -1496,38 +1497,41 @@ pub struct WorldGuiPass {
 /// (`e = sqrt(clamp(L * 0.25 * exposure, 0, 1))`, render.rs `SCENE_FORMAT`).
 const FX_BUF_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
 
-/// Diagnostic toggles for isolating PowerVR device-lost in WorldGui FX pipelines.
-/// Default (no config): all enabled, original format. Reversible, no permanent workaround.
-/// Config source (shared, cached once): env `RUSTUDIO_WGUI_FX` or Android app files dir `wgui_fx.txt`.
-/// RUSTUDIO_WGUI_FX=base                -> disable sparkles + curves (base FX only)
-/// RUSTUDIO_WGUI_FX=base,sparkles       -> base + sparkles only
-/// RUSTUDIO_WGUI_FX=base,curve_add      -> base + curve_add only
-/// RUSTUDIO_WGUI_FX=base,curve_crazy    -> base + curve_crazy only
-/// RUSTUDIO_WGUI_FX=base,curve_modulate -> base + curve_modulate only
-/// RUSTUDIO_WGUI_FX=rgba16              -> use Rgba16Float for FX/scene format (diagnostic)
-/// RUSTUDIO_WGUI_FX=no_gui_effects      -> skip only "world gui effects" pipeline (diagnostic)
-/// Combinations are comma-separated; "all" (or empty) means normal behavior.
-#[derive(Clone, Copy, Debug)]
+/// Diagnostic config for WorldGui pipelines (startup snapshot).
+/// Default: all enabled, original formats/behavior. Controlled via wgui_diag.txt / env.
+#[derive(Clone, Debug)]
 struct FxDiag {
-    gui_effects: bool,
-    sparkles: bool,
-    curve_add: bool,
-    curve_crazy: bool,
-    curve_modulate: bool,
-    rgba16: bool,
+    pipe_world_gui: bool,
+    pipe_world_gui_surfaces: bool,
+    pipe_world_gui_effects: bool,
+    pipe_world_gui_surfaces_effects: bool,
+    pipe_effects_strips: bool,
+    pipe_effects_particles: bool,
+    pipe_effects_sparkles: bool,
+    pipe_effects_curve_add: bool,
+    pipe_effects_curve_crazy: bool,
+    pipe_effects_curve_modulate: bool,
+    fx_format: crate::wgui_diag::FxFormatSel,
 }
 
 fn fx_diag() -> FxDiag {
-    let cfg = crate::wgui_fx_config();
+    let cfg = crate::wgui_diag::startup();
     let d = FxDiag {
-        gui_effects: cfg.gui_effects,
-        sparkles: cfg.sparkles,
-        curve_add: cfg.curve_add,
-        curve_crazy: cfg.curve_crazy,
-        curve_modulate: cfg.curve_modulate,
-        rgba16: cfg.rgba16,
+        pipe_world_gui: cfg.pipe_world_gui,
+        pipe_world_gui_surfaces: cfg.pipe_world_gui_surfaces,
+        pipe_world_gui_effects: cfg.pipe_world_gui_effects,
+        pipe_world_gui_surfaces_effects: cfg.pipe_world_gui_surfaces_effects,
+        pipe_effects_strips: cfg.pipe_effects_strips,
+        pipe_effects_particles: cfg.pipe_effects_particles,
+        pipe_effects_sparkles: cfg.pipe_effects_sparkles,
+        pipe_effects_curve_add: cfg.pipe_effects_curve_add,
+        pipe_effects_curve_crazy: cfg.pipe_effects_curve_crazy,
+        pipe_effects_curve_modulate: cfg.pipe_effects_curve_modulate,
+        fx_format: cfg.fx_format,
     };
-    log::info!("[world-gui] FxDiag={d:?} (source={}, value={:?})", cfg.source, cfg.raw);
+    log::info!("[wgui-diag] startup effective: {}", cfg.effective_summary());
+    log::info!("[wgui-diag] FxDiag pipelines/gui_effects={} surfaces_effects={} strips={} particles={} sparkles={} curve_add={} curve_crazy={} curve_modulate={} fx_format={}",
+        d.pipe_world_gui_effects, d.pipe_world_gui_surfaces_effects, d.pipe_effects_strips, d.pipe_effects_particles, d.pipe_effects_sparkles, d.pipe_effects_curve_add, d.pipe_effects_curve_crazy, d.pipe_effects_curve_modulate, d.fx_format.as_str());
     d
 }
 
@@ -2023,7 +2027,7 @@ impl WorldGuiPass {
                 multiview_mask: None,
                 cache: crate::pipeline_cache::current(),
             });
-            log::info!("[world-gui] created pipeline '{label}'");
+            log::info!("[wgui-diag] CREATED pipeline '{label}'");
             p
         };
         let pipeline = gui_into("world gui", "vs", std::mem::size_of::<GuiVertex>(), &attrs);
@@ -2146,47 +2150,64 @@ impl WorldGuiPass {
                 multiview_mask: None,
                 cache: crate::pipeline_cache::current(),
             });
-            log::info!("[world-gui] created pipeline '{label}'");
+            log::info!("[wgui-diag] CREATED pipeline '{label}'");
             p
         };
         let diag = fx_diag();
-        let fx_format = if diag.rgba16 { wgpu::TextureFormat::Rgba16Float } else { FX_BUF_FORMAT };
-        log::info!("[world-gui] FX format={fx_format:?} (rgba16_toggle={})", diag.rgba16);
-        let fx_pipeline = if diag.gui_effects {
+        let fx_format = diag.fx_format.to_wgpu();
+        log::info!("[wgui-diag] requested/applied fx_format={} (wgpu={fx_format:?})", diag.fx_format.as_str());
+
+        let fx_pipeline = if diag.pipe_world_gui_effects {
             Some(fx_into("world gui effects", fx_format, "vs", "fs_fx_gui", std::mem::size_of::<GuiVertex>(), wgpu::VertexStepMode::Vertex, &attrs))
         } else {
-            log::info!("[world-gui] SKIP pipeline world gui effects (RUSTUDIO_WGUI_FX=no_gui_effects)");
+            log::warn!("[wgui-diag] SKIPPED pipeline 'world gui effects' (disabled by config)");
             None
         };
-        let strip_pipeline = fx_into("effects strips", fx_format, "vs_strip", "fs_fx_strip", std::mem::size_of::<FxVertex>(), wgpu::VertexStepMode::Vertex, &strip_attrs);
-        let particle_pipeline = fx_into("effects particles", fx_format, "vs_particle", "fs_fx_particle", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs);
-        let sparkles_pipeline = if diag.sparkles {
+        let strip_pipeline = if diag.pipe_effects_strips {
+            Some(fx_into("effects strips", fx_format, "vs_strip", "fs_fx_strip", std::mem::size_of::<FxVertex>(), wgpu::VertexStepMode::Vertex, &strip_attrs))
+        } else {
+            log::warn!("[wgui-diag] SKIPPED pipeline 'effects strips' (disabled by config)");
+            None
+        };
+        let particle_pipeline = if diag.pipe_effects_particles {
+            Some(fx_into("effects particles", fx_format, "vs_particle", "fs_fx_particle", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs))
+        } else {
+            log::warn!("[wgui-diag] SKIPPED pipeline 'effects particles' (disabled by config)");
+            None
+        };
+        let sparkles_pipeline = if diag.pipe_effects_sparkles {
             Some(fx_into("effects sparkles", fx_format, "vs_sparkles", "fs_fx_sparkles", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs))
         } else {
-            log::info!("[world-gui] SKIP pipeline 'effects sparkles' (RUSTUDIO_WGUI_FX)");
+            log::warn!("[wgui-diag] SKIPPED pipeline 'effects sparkles' (disabled by config)");
             None
         };
-        let curve_add_pipeline = if diag.curve_add {
+        let curve_add_pipeline = if diag.pipe_effects_curve_add {
             Some(fx_into("effects curve add", fx_format, "vs_sparkles", "fs_fx_curve_add", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs))
         } else {
-            log::info!("[world-gui] SKIP pipeline 'effects curve add' (RUSTUDIO_WGUI_FX)");
+            log::warn!("[wgui-diag] SKIPPED pipeline 'effects curve add' (disabled by config)");
             None
         };
-        let curve_crazy_pipeline = if diag.curve_crazy {
+        let curve_crazy_pipeline = if diag.pipe_effects_curve_crazy {
             Some(fx_into("effects curve crazy", fx_format, "vs_sparkles", "fs_fx_curve_crazy", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs))
         } else {
-            log::info!("[world-gui] SKIP pipeline 'effects curve crazy' (RUSTUDIO_WGUI_FX)");
+            log::warn!("[wgui-diag] SKIPPED pipeline 'effects curve crazy' (disabled by config)");
             None
         };
-        let curve_modulate_pipeline = if diag.curve_modulate {
+        let curve_modulate_pipeline = if diag.pipe_effects_curve_modulate {
             Some(fx_into("effects curve modulate", fx_format, "vs_particle", "fs_fx_curve_modulate", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs))
         } else {
-            log::info!("[world-gui] SKIP pipeline 'effects curve modulate' (RUSTUDIO_WGUI_FX)");
+            log::warn!("[wgui-diag] SKIPPED pipeline 'effects curve modulate' (disabled by config)");
+            None
+        };
+        let surface_effects_pipeline = if diag.pipe_world_gui_surfaces_effects {
+            Some(fx_into("world gui surfaces effects", fx_format, "vs_surface", "fs_fx_gui", std::mem::size_of::<SurfaceVertex>(), wgpu::VertexStepMode::Vertex, &surface_attrs))
+        } else {
+            log::warn!("[wgui-diag] SKIPPED pipeline 'world gui surfaces effects' (disabled by config)");
             None
         };
         let surface_pipelines = [
-            surface_pipeline,
-            fx_into("world gui surfaces effects", fx_format, "vs_surface", "fs_fx_gui", std::mem::size_of::<SurfaceVertex>(), wgpu::VertexStepMode::Vertex, &surface_attrs),
+            Some(surface_pipeline),
+            surface_effects_pipeline,
         ];
         let no_lights = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("effects no lights"),
@@ -3080,10 +3101,10 @@ impl WorldGuiPass {
                 &mut pass,
                 [
                     Some(&self.pipeline),
-                    Some(&self.strip_pipeline),
-                    Some(&self.particle_pipeline),
+                    self.strip_pipeline.as_ref(),
+                    self.particle_pipeline.as_ref(),
                     self.sparkles_pipeline.as_ref(),
-                    Some(&self.surface_pipelines[0]),
+                    self.surface_pipelines[0].as_ref(),
                     self.curve_add_pipeline.as_ref(),
                     self.curve_crazy_pipeline.as_ref(),
                     self.curve_modulate_pipeline.as_ref(),
@@ -3115,6 +3136,21 @@ impl WorldGuiPass {
         fog_rgb: [f32; 3],
         exposure: f32,
     ) {
+        // Dynamic diag reload (rate-limited, no I/O per draw except occasional stat).
+        crate::wgui_diag::poll_dynamic_if_due();
+        let dyn_cfg = crate::wgui_diag::dynamic();
+        if dyn_cfg.report_state {
+            static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let f = self.frame;
+            let last = LAST.load(std::sync::atomic::Ordering::Relaxed);
+            if f.saturating_sub(last) >= 300 || last == 0 {
+                LAST.store(f, std::sync::atomic::Ordering::Relaxed);
+                let s = crate::wgui_diag::startup();
+                log::info!("[wgui-diag] STATE_REPORT frame={f} startup={}", s.effective_summary());
+                log::info!("[wgui-diag] STATE_REPORT frame={f} dynamic draws(gui_effects={},strips={},particles={},sparkles={},curve_add={},curve_crazy={},curve_modulate={}) log={}",
+                    dyn_cfg.draw_world_gui_effects, dyn_cfg.draw_effects_strips, dyn_cfg.draw_effects_particles, dyn_cfg.draw_effects_sparkles, dyn_cfg.draw_effects_curve_add, dyn_cfg.draw_effects_curve_crazy, dyn_cfg.draw_effects_curve_modulate, dyn_cfg.log_level.as_str());
+            }
+        }
         let fx_any = fx.is_some_and(|f| !f.draws.is_empty());
         if !fx_any && batches.iter().all(GuiBatch::is_empty) {
             return;
@@ -3145,18 +3181,27 @@ impl WorldGuiPass {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            let dyn_cfg = crate::wgui_diag::dynamic();
+            // Per-draw dynamic disables (startup pipeline creation still required).
+            let p_gui = if dyn_cfg.draw_world_gui_effects { self.fx_pipeline.as_ref() } else { None };
+            let p_strip = if dyn_cfg.draw_effects_strips { self.strip_pipeline.as_ref() } else { None };
+            let p_particle = if dyn_cfg.draw_effects_particles { self.particle_pipeline.as_ref() } else { None };
+            let p_sparkles = if dyn_cfg.draw_effects_sparkles { self.sparkles_pipeline.as_ref() } else { None };
+            let p_curve_add = if dyn_cfg.draw_effects_curve_add { self.curve_add_pipeline.as_ref() } else { None };
+            let p_curve_crazy = if dyn_cfg.draw_effects_curve_crazy { self.curve_crazy_pipeline.as_ref() } else { None };
+            let p_curve_mod = if dyn_cfg.draw_effects_curve_modulate { self.curve_modulate_pipeline.as_ref() } else { None };
+            // surface effects slot uses surface_pipelines[1]
+            let p_surf_fx = self.surface_pipelines[1].as_ref();
+            if !dyn_cfg.draw_world_gui_effects { log::debug!("[wgui-diag] draw skip: world_gui_effects (dynamic)"); }
+            if !dyn_cfg.draw_effects_strips { log::debug!("[wgui-diag] draw skip: strips (dynamic)"); }
+            if !dyn_cfg.draw_effects_particles { log::debug!("[wgui-diag] draw skip: particles (dynamic)"); }
+            if !dyn_cfg.draw_effects_sparkles { log::debug!("[wgui-diag] draw skip: sparkles (dynamic)"); }
+            if !dyn_cfg.draw_effects_curve_add { log::debug!("[wgui-diag] draw skip: curve_add (dynamic)"); }
+            if !dyn_cfg.draw_effects_curve_crazy { log::debug!("[wgui-diag] draw skip: curve_crazy (dynamic)"); }
+            if !dyn_cfg.draw_effects_curve_modulate { log::debug!("[wgui-diag] draw skip: curve_modulate (dynamic)"); }
             self.record(
                 &mut pass,
-                [
-                    self.fx_pipeline.as_ref(),
-                    Some(&self.strip_pipeline),
-                    Some(&self.particle_pipeline),
-                    self.sparkles_pipeline.as_ref(),
-                    Some(&self.surface_pipelines[1]),
-                    self.curve_add_pipeline.as_ref(),
-                    self.curve_crazy_pipeline.as_ref(),
-                    self.curve_modulate_pipeline.as_ref(),
-                ],
+                [p_gui, p_strip, p_particle, p_sparkles, p_surf_fx, p_curve_add, p_curve_crazy, p_curve_mod],
                 &up,
             );
             log::info!("[world-gui] effects(): end render pass 'effects'");

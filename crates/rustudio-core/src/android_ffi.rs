@@ -90,6 +90,65 @@ pub fn files_dir() -> Option<PathBuf> {
     RUNTIME.read().ok().and_then(|g| g.as_ref().map(|r| r.files_dir.clone()))
 }
 
+/// App-specific external files dir (`Context.getExternalFilesDir(null)`).
+/// This is the ADB-accessible location on non-debuggable builds:
+/// `/storage/emulated/0/Android/data/<pkg>/files/` (no hardcoded path).
+pub fn external_files_dir() -> Option<PathBuf> {
+    with_activity(|env, act, cls| unsafe {
+        let (Some(get_mid), Some(call_obj)) = ((**env).GetMethodID, (**env).CallObjectMethod) else {
+            return None;
+        };
+        let name = match CString::new("getExternalFilesDir") {
+            Ok(v) => v,
+            Err(_) => return None,
+        };
+        let sig = c"(Ljava/lang/String;)Ljava/io/File;";
+        let mid = get_mid(env, cls, name.as_ptr(), sig.as_ptr());
+        if mid.is_null() || clear_exc(env) {
+            return None;
+        }
+        // null => root app-specific external files dir
+        let file = call_obj(env, act, mid, std::ptr::null_mut());
+        if file.is_null() || clear_exc(env) {
+            return None;
+        }
+        let get_class = match (**env).GetObjectClass {
+            Some(v) => v,
+            None => {
+                delete_local_ref(env, file);
+                return None;
+            }
+        };
+        let file_cls = get_class(env, file);
+        if file_cls.is_null() || clear_exc(env) {
+            delete_local_ref(env, file);
+            return None;
+        }
+        let gname = match CString::new("getAbsolutePath") {
+            Ok(v) => v,
+            Err(_) => {
+                delete_local_ref(env, file_cls);
+                delete_local_ref(env, file);
+                return None;
+            }
+        };
+        let gsig = c"()Ljava/lang/String;";
+        let gmid = get_mid(env, file_cls, gname.as_ptr(), gsig.as_ptr());
+        if gmid.is_null() || clear_exc(env) {
+            delete_local_ref(env, file_cls);
+            delete_local_ref(env, file);
+            return None;
+        }
+        let js = call_obj(env, file, gmid) as jstring;
+        let out = take_jstring(env, js); // deletes js local ref
+        clear_exc(env);
+        delete_local_ref(env, file_cls);
+        delete_local_ref(env, file);
+        out.map(PathBuf::from)
+    })
+    .flatten()
+}
+
 pub fn cache_dir() -> Option<PathBuf> {
     RUNTIME.read().ok().and_then(|g| g.as_ref().map(|r| r.cache_dir.clone()))
 }

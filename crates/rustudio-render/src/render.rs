@@ -27,16 +27,17 @@ use rustudio_core::math::Xform;
 /// `sqrt(clamp(L * 0.25 * exposure, 0, 1))`, cutting MSAA bandwidth in half
 /// and blending opaque, decals, and see-through parts in one pass.
 fn scene_format() -> wgpu::TextureFormat {
-    // Diagnostic only (RUSTUDIO_WGUI_FX/wgui_fx.txt: rgba16). Default unchanged.
+    // Diagnostic (wgui_diag). Default unchanged (Rgb10a2Unorm).
     static FMT: std::sync::OnceLock<wgpu::TextureFormat> = std::sync::OnceLock::new();
     *FMT.get_or_init(|| {
-        let cfg = crate::wgui_fx_config();
-        if cfg.rgba16 {
-            log::info!("[world-gui] diagnostic scene format override: Rgba16Float (source={}, value={:?})", cfg.source, cfg.raw);
-            wgpu::TextureFormat::Rgba16Float
+        let cfg = crate::wgui_diag::startup();
+        let fmt = cfg.scene_format.to_wgpu();
+        if cfg.scene_format != crate::wgui_diag::FxFormatSel::Rgb10a2Unorm {
+            log::warn!("[wgui-diag] scene_format override requested/effective: {} ({fmt:?}) source={} raw={:?}", cfg.scene_format.as_str(), cfg.source, cfg.raw);
         } else {
-            wgpu::TextureFormat::Rgb10a2Unorm
+            log::info!("[wgui-diag] scene_format effective: {} ({fmt:?}) (default)", cfg.scene_format.as_str());
         }
+        fmt
     })
 }
 const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm; // legacy default; prefer scene_format()
