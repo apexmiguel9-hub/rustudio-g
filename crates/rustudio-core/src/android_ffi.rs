@@ -108,7 +108,8 @@ pub fn external_files_dir() -> Option<PathBuf> {
             return None;
         }
         // null => root app-specific external files dir
-        let file = call_obj(env, act, mid, std::ptr::null_mut());
+        let null: jni_sys::jobject = std::ptr::null_mut();
+        let file = call_obj(env, act, mid, null);
         if file.is_null() || clear_exc(env) {
             return None;
         }
