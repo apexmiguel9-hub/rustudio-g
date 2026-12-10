@@ -369,6 +369,7 @@ impl Renderer {
                 bind_group_layouts: &[Some(&layout)],
                 immediate_size: 0,
             });
+            crate::log_shader_naga("viewport frame blit", BLIT);
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("viewport frame blit"),
                 source: wgpu::ShaderSource::Wgsl(BLIT.into()),

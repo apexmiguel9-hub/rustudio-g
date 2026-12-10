@@ -87,3 +87,67 @@ pub(crate) fn with_shader_stack<R: Send>(f: impl FnOnce() -> R + Send) -> R {
 pub(crate) fn with_shader_stack<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
+
+/// Parse+validate a WGSL shader with naga and log diagnostics. This runs before
+/// handing the source to the GPU driver so a PowerVR "Unexpected error variant"
+/// device-lost can be correlated with the last shader that was being compiled.
+pub(crate) fn log_shader_naga(label: &str, source: &str) {
+    let lines = source.lines().count();
+    let bytes = source.len();
+    log::info!("[shader-naga] compile '{label}' ({bytes} bytes, {lines} lines)");
+    let label_owned = label.to_string();
+    let source_owned = source.to_string();
+    let run = move || {
+        match naga::front::wgsl::parse_str(&source_owned) {
+            Err(e) => {
+                let msg = e.emit_to_string(&source_owned);
+                log::error!("[shader-naga] PARSE FAILED '{label_owned}':\n{msg}");
+            }
+            Ok(module) => {
+                let entry_points: Vec<String> = module
+                    .entry_points
+                    .iter()
+                    .map(|ep| format!("{}:{:?}", ep.name, ep.stage))
+                    .collect();
+                log::info!(
+                    "[shader-naga] parsed '{label_owned}': {} funcs, {} consts, {} globals, {} types, entries={entry_points:?}",
+                    module.functions.len(),
+                    module.constants.len(),
+                    module.global_variables.len(),
+                    module.types.len(),
+                );
+                let mut validator = naga::valid::Validator::new(
+                    naga::valid::ValidationFlags::all(),
+                    naga::valid::Capabilities::all(),
+                );
+                match validator.validate(&module) {
+                    Ok(_) => {
+                        log::info!("[shader-naga] validated '{label_owned}' OK");
+                    }
+                    Err(e) => {
+                        log::error!("[shader-naga] VALIDATE FAILED '{label_owned}': {e}");
+                        log::error!("[shader-naga] VALIDATE FAILED '{label_owned}' debug: {e:?}");
+                    }
+                }
+            }
+        }
+    };
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    {
+        if IN_SHADER_STACK.with(|c| c.get()) {
+            run();
+        } else {
+            let _ = std::thread::Builder::new()
+                .name("naga-validate".into())
+                .stack_size(SHADER_STACK_SIZE)
+                .spawn(run)
+                .expect("spawn naga-validate")
+                .join();
+        }
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    {
+        run();
+    }
+    log::info!("[shader-naga] done '{label}'");
+}

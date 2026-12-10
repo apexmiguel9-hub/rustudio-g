@@ -658,6 +658,7 @@ impl PostFx {
         let noise_view = noise_tex.create_view(&Default::default());
 
         let src = crate::gpu_caps::shader_for(device, include_str!("postfx.wgsl"));
+        crate::log_shader_naga("postfx", &src);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("postfx"),
             source: wgpu::ShaderSource::Wgsl(src.into()),
@@ -824,9 +825,11 @@ impl PostFx {
             } else {
                 combined
             };
+            let label = if samples > 1 { "postfx depth ms" } else { "postfx depth 1x" };
             let src = crate::gpu_caps::shader_for(device, &combined);
+            crate::log_shader_naga(label, &src);
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(if samples > 1 { "postfx depth ms" } else { "postfx depth 1x" }),
+                label: Some(label),
                 source: wgpu::ShaderSource::Wgsl(src.into()),
             });
             let make = |label: &str, fs: &str, format: wgpu::TextureFormat| {

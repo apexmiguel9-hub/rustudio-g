@@ -11,6 +11,9 @@ rustudio-core = { path = "../rustudio-core" }
 # wgpu comes through egui-wgpu (`use egui_wgpu::wgpu`), the same wgpu the
 # editor's eframe surface uses: one wgpu in the graph, not a second copy.
 egui-wgpu = "0.36"
+# Shader diagnostics (parse/validate WGSL before handing to the driver).
+# Patched to the same wgpu fork as the rest of the stack (see workspace patch).
+naga = { version = "30.0.1", default-features = false, features = ["wgsl-in"] }
 # egui's TextureId / Rect / Pos2 / Context, which the renderer's API already
 # takes (render.rs, world_gui.rs, vf_render.rs, effects.rs, lighting.rs,
 # camera.rs, grass_temporal.rs).

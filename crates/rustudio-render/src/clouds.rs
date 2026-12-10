@@ -327,6 +327,7 @@ impl CloudsGpu {
         let src = format!("{shader_source}\n{}", include_str!("clouds.wgsl"));
         let src = if samples == 1 { src.replace("texture_depth_multisampled_2d", "texture_depth_2d") } else { src };
         let src = crate::gpu_caps::shader_for(device, &src);
+        crate::log_shader_naga("clouds", &src);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("clouds"),
             source: wgpu::ShaderSource::Wgsl(src.into()),

@@ -465,16 +465,15 @@ impl SunShadows {
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
             ],
         });
+        let sun_blur_src = crate::gpu_caps::shader_for(device, &format!(
+            "const EVSM_POS_EXP: f32 = {:?};\nconst EVSM_NEG_EXP: f32 = {:?};\n{BLUR_WGSL}",
+            mech::EVSM_POS_EXP,
+            mech::EVSM_NEG_EXP
+        ));
+        crate::log_shader_naga("sun shadow blur", &sun_blur_src);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("sun shadow blur"),
-            source: wgpu::ShaderSource::Wgsl(
-                crate::gpu_caps::shader_for(device, &format!(
-                    "const EVSM_POS_EXP: f32 = {:?};\nconst EVSM_NEG_EXP: f32 = {:?};\n{BLUR_WGSL}",
-                    mech::EVSM_POS_EXP,
-                    mech::EVSM_NEG_EXP
-                ))
-                .into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(sun_blur_src.into()),
         });
         let pipe = |label: &str, entry: &str, layouts: &[Option<&wgpu::BindGroupLayout>]| {
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

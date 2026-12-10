@@ -644,6 +644,7 @@ impl ForceFieldPass {
         samples: u32,
     ) -> Self {
         let src = crate::gpu_caps::shader_for(device, &shader_source(samples));
+        crate::log_shader_naga("forcefield", &src);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("forcefield"),
             source: wgpu::ShaderSource::Wgsl(src.into()),

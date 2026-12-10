@@ -1373,6 +1373,7 @@ impl AdornPass {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, display: wgpu::TextureFormat, samples: u32) -> Self {
         let src = format!("{}{}", if samples > 1 { DEPTH_MSAA } else { DEPTH_SINGLE }, SHADER_BODY);
         let src = crate::gpu_caps::shader_for(device, &src);
+        crate::log_shader_naga("adorn3d", &src);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("adorn3d"),
             source: wgpu::ShaderSource::Wgsl(src.into()),

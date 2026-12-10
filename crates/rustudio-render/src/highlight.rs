@@ -262,6 +262,7 @@ impl HighlightPass {
         samples: u32,
         vertex_stride: u64,
     ) -> Self {
+        crate::log_shader_naga("highlight", SHADER);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("highlight"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),

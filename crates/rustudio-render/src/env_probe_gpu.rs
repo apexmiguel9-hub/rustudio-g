@@ -142,9 +142,11 @@ impl ProbeGpu {
                 tex(4, wgpu::TextureViewDimension::D2, true),
             ],
         });
+        let env_probe_src = include_str!("env_probe.wgsl");
+        crate::log_shader_naga("env probe", env_probe_src);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("env probe"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("env_probe.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(env_probe_src.into()),
         });
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("env probe"), bind_group_layouts: &[Some(&layout)], immediate_size: 0,

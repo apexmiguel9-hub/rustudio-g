@@ -3040,8 +3040,10 @@ impl ViewportPipelines {
         let source = shader_source_opt(reduced, tight, storage_lights, full_mat, probe_bgl.is_some())
             .replace("const VIEWPORT_SAMPLES: i32 = 4;", &format!("const VIEWPORT_SAMPLES: i32 = {samples};"));
         let spec_base = std::sync::Arc::new(crate::gpu_caps::shader_for(device, &if samples == 1 { single_sample_shader(source) } else { source }));
+        let shader_label = if probe_bgl.is_some() { "viewport pixel probe" } else { "viewport color and depth" };
+        crate::log_shader_naga(shader_label, spec_base.as_str());
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(if probe_bgl.is_some() { "viewport pixel probe" } else { "viewport color and depth" }),
+            label: Some(shader_label),
             source: wgpu::ShaderSource::Wgsl(spec_base.as_str().into()),
         });
         let layout = if let Some(pb) = probe_bgl {
@@ -3923,6 +3925,7 @@ fn opaque_part_pipeline_inner(
     cull: Option<wgpu::Face>,
 ) -> wgpu::RenderPipeline {
     let constants: &[(&str, f64)] = &[];
+    crate::log_shader_naga("parts specialised", source.as_str());
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("parts specialised"),
         source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
@@ -4396,11 +4399,11 @@ impl Renderer {
         let full_mat = full_mat_params(caps);
         let texture_vram_budget = caps.texture_vram_budget();
         let caps = caps.clone();
+        let viewport_source = crate::gpu_caps::shader_for(device, &shader_source(reduced, tight, storage_lights, full_mat));
+        crate::log_shader_naga("rustudio viewport", &viewport_source);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("rustudio viewport"),
-            source: wgpu::ShaderSource::Wgsl(
-                crate::gpu_caps::shader_for(device, &shader_source(reduced, tight, storage_lights, full_mat)).into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(viewport_source.into()),
         });
         let uniform_entry = wgpu::BindGroupLayoutEntry {
             binding: 0,

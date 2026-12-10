@@ -1833,19 +1833,18 @@ impl WorldGuiPass {
                 );
         }
         let source = crate::gpu_caps::shader_for(device, &source);
+        let wgsl_source = format!(
+            "const EVSM_POS_EXP: f32 = {:?};\nconst EVSM_NEG_EXP: f32 = {:?};\nconst EVSM_SHADOW_BIAS: f32 = {:?};\nconst EVSM_BLEED_CUT: f32 = {:?};\n{}{source}",
+            rustudio_core::mech::EVSM_POS_EXP,
+            rustudio_core::mech::EVSM_NEG_EXP,
+            rustudio_core::mech::EVSM_SHADOW_BIAS,
+            rustudio_core::mech::EVSM_BLEED_CUT,
+            fx_constants(),
+        );
+        crate::log_shader_naga("world gui", &wgsl_source);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("world gui"),
-            source: wgpu::ShaderSource::Wgsl(
-                format!(
-                    "const EVSM_POS_EXP: f32 = {:?};\nconst EVSM_NEG_EXP: f32 = {:?};\nconst EVSM_SHADOW_BIAS: f32 = {:?};\nconst EVSM_BLEED_CUT: f32 = {:?};\n{}{source}",
-                    rustudio_core::mech::EVSM_POS_EXP,
-                    rustudio_core::mech::EVSM_NEG_EXP,
-                    rustudio_core::mech::EVSM_SHADOW_BIAS,
-                    rustudio_core::mech::EVSM_BLEED_CUT,
-                    fx_constants(),
-                )
-                .into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(wgsl_source.into()),
         });
         let fx_buf_binding = if storage_buffers {
             wgpu::BufferBindingType::Storage { read_only: true }
@@ -2020,6 +2019,7 @@ impl WorldGuiPass {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
+        crate::log_shader_naga("world gui mips", MIP_SHADER);
         let mip_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("world gui mips"),
             source: wgpu::ShaderSource::Wgsl(MIP_SHADER.into()),
