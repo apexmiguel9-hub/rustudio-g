@@ -1041,11 +1041,24 @@ fn sun_shadow_map(world: vec3<f32>) -> f32 {
     } else if (dot(d2, d2) < g.sun_sphere[2].w) {
         i = 2;
     }
-    let p = g.sun_casc[i] * vec4<f32>(world, 1.0);
+    var p: vec4<f32>;
+    var r: vec4<f32>;
+    if (i == 0) {
+        p = g.sun_casc[0] * vec4<f32>(world, 1.0);
+        r = g.sun_rect[0];
+    } else if (i == 1) {
+        p = g.sun_casc[1] * vec4<f32>(world, 1.0);
+        r = g.sun_rect[1];
+    } else if (i == 2) {
+        p = g.sun_casc[2] * vec4<f32>(world, 1.0);
+        r = g.sun_rect[2];
+    } else {
+        p = g.sun_casc[3] * vec4<f32>(world, 1.0);
+        r = g.sun_rect[3];
+    }
     if (any(p.xy <= vec2<f32>(0.0)) || any(p.xy >= vec2<f32>(1.0))) {
         return -1.0;
     }
-    let r = g.sun_rect[i];
     let m = textureSampleLevel(sun_evsm_tex, lshadow_sampler, r.xy + p.xy * r.zw, 0.0);
     return evsm_visibility(m, 2.0 * p.z - 1.0);
 }
