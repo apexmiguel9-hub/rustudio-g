@@ -666,7 +666,7 @@ pub fn globals(
             },
             if std::env::var_os("RUSTUDIO_PROBE_FLAT").is_some() || std::env::var_os("RUSTUDIO_PROBE_FLAT_PARTS").is_some() { 1.0 } else { 0.0 },
             if std::env::var_os("RUSTUDIO_PROBE_FLAT_TERRAIN").is_some() { 1.0 } else { 0.0 },
-            0.0,
+            if crate::gpu_caps::is_powervr() || std::env::var_os("RUSTUDIO_NO_SUN_SHADOWS").is_some() { 1.0 } else { 0.0 },
         ],
 
     };

@@ -17,6 +17,7 @@ static GLOBAL_DISCRETE: AtomicBool = AtomicBool::new(false);
 /// without adding a field to `GpuCaps`.
 static RGBA16F_FORMAT_FLAGS_SET: AtomicBool = AtomicBool::new(false);
 static RGBA16F_FORMAT_FLAGS: AtomicU32 = AtomicU32::new(0);
+static GLOBAL_POWERVR: AtomicBool = AtomicBool::new(false);
 
 pub fn record_rgba16f_format_flags(flags: wgpu::TextureFormatFeatureFlags) {
     RGBA16F_FORMAT_FLAGS.store(flags.bits(), Ordering::Relaxed);
@@ -27,6 +28,14 @@ pub fn rgba16f_format_flags() -> Option<wgpu::TextureFormatFeatureFlags> {
     RGBA16F_FORMAT_FLAGS_SET
         .load(Ordering::Relaxed)
         .then(|| wgpu::TextureFormatFeatureFlags::from_bits_truncate(RGBA16F_FORMAT_FLAGS.load(Ordering::Relaxed)))
+}
+
+pub fn record_powervr(is: bool) {
+    GLOBAL_POWERVR.store(is, Ordering::Relaxed);
+}
+
+pub fn is_powervr() -> bool {
+    GLOBAL_POWERVR.load(Ordering::Relaxed)
 }
 
 /// True when `name` identifies an Imagination PowerVR Rogue / GE8xxx mobile GPU
@@ -264,6 +273,7 @@ impl GpuCaps {
         let limits = device.limits();
         let mut downlevel = wgpu::DownlevelFlags::compliant();
         downlevel.set(wgpu::DownlevelFlags::COMPUTE_SHADERS, limits.max_compute_workgroups_per_dimension > 0);
+        record_powervr(is_powervr_gpu(&info.name));
         Self {
             name: info.name,
             vendor: info.vendor,

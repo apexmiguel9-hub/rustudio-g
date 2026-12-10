@@ -1030,6 +1030,8 @@ fn sun_visibility_at(world: vec3<f32>, n: vec3<f32>, receiver: vec3<f32>) -> f32
 /// The cascades alone (sun_shadow.rs): the first whose sphere holds the
 /// point, else the last; its EVSM moments at the point. −1 outside its tile.
 fn sun_shadow_map(world: vec3<f32>) -> f32 {
+    // PowerVR-safe path: allow disabling sun shadow map via perf.w.
+    if (g.perf.w > 0.5) { return -1.0; }
     let d0 = world - g.sun_sphere[0].xyz;
     let d1 = world - g.sun_sphere[1].xyz;
     let d2 = world - g.sun_sphere[2].xyz;
