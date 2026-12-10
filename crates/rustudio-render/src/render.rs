@@ -26,7 +26,20 @@ use rustudio_core::math::Xform;
 /// Main viewport scene buffer: Studio's R10G10B10A2_UNORM holding
 /// `sqrt(clamp(L * 0.25 * exposure, 0, 1))`, cutting MSAA bandwidth in half
 /// and blending opaque, decals, and see-through parts in one pass.
-const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
+fn scene_format() -> wgpu::TextureFormat {
+    // Diagnostic only (RUSTUDIO_WGUI_FX=rgba16). Default unchanged.
+    static FMT: std::sync::OnceLock<wgpu::TextureFormat> = std::sync::OnceLock::new();
+    *FMT.get_or_init(|| {
+        let v = std::env::var("RUSTUDIO_WGUI_FX").unwrap_or_default().to_ascii_lowercase();
+        if v.split(',').any(|s| s.trim() == "rgba16") {
+            log::info!("[world-gui] diagnostic scene format override: Rgba16Float");
+            wgpu::TextureFormat::Rgba16Float
+        } else {
+            wgpu::TextureFormat::Rgb10a2Unorm
+        }
+    })
+}
+const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm; // legacy default; prefer scene_format()
 /// Linear HDR float format for env probes, ViewportFrames, and PostFx buffers.
 const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// ...and the post pass writes display values (gamma 2.0) here.
@@ -706,7 +719,7 @@ pub mod gpu_check {
         let sample_counts: &[u32] = if caps.sampled_msaa() { &[1, SAMPLES] } else { &[1] };
         for &samples in sample_counts {
             drop(crate::world_gui::WorldGuiPass::new(&device, &queue, DISPLAY_FORMAT, samples));
-            drop(crate::forcefield::ForceFieldPass::new(&device, &queue, SCENE_FORMAT, samples));
+            drop(crate::forcefield::ForceFieldPass::new(&device, &queue, scene_format(), samples));
             drop(crate::highlight::HighlightPass::new(&device, DISPLAY_FORMAT, DEPTH_FORMAT, samples, std::mem::size_of::<Vertex>() as u64));
         }
         // (the render thread's commands, then the GPU; a validation error
@@ -3155,7 +3168,7 @@ impl ViewportPipelines {
             bgl,
             tex_layout,
             probe_bgl,
-            SCENE_FORMAT,
+            scene_format(),
             samples,
         );
 
@@ -3183,7 +3196,7 @@ impl ViewportPipelines {
             None,
             &[],
             Default::default(),
-            SCENE_FORMAT,
+            scene_format(),
         );
         let lines = Self::build_fmt(
             device,
@@ -3202,7 +3215,7 @@ impl ViewportPipelines {
             Some(wgpu::BlendState::ALPHA_BLENDING),
             &[],
             Default::default(),
-            SCENE_FORMAT,
+            scene_format(),
         );
 
         Self {
@@ -3358,7 +3371,7 @@ impl ViewportPipelines {
         Self::build_fmt(
             device, &self.shader, &self.layout, &self.part_layout, self.ms(),
             label, vs, fs, buffers, topology, cull, depth_write, depth_compare,
-            blend, constants, bias, SCENE_FORMAT,
+            blend, constants, bias, scene_format(),
         )
     }
 
@@ -3521,7 +3534,7 @@ impl ViewportPipelines {
                 entry_point: Some("fs_grass"),
                 compilation_options: wgpu::PipelineCompilationOptions { constants, ..Default::default() },
                 targets: &[Some(wgpu::ColorTargetState {
-                    format: SCENE_FORMAT,
+                    format: scene_format(),
                     blend: None,
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
@@ -3701,11 +3714,11 @@ impl ViewportPipelines {
     }
 
     fn terrain(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
-        self.terrain.get_or_init(|| self.build_terrain_pipeline(device, "terrain", "fs_terrain_enc", SCENE_FORMAT, &[]))
+        self.terrain.get_or_init(|| self.build_terrain_pipeline(device, "terrain", "fs_terrain_enc", scene_format(), &[]))
     }
 
     fn terrain_low(&self, device: &wgpu::Device) -> Option<&wgpu::RenderPipeline> {
-        self.terrain_low.as_ref().map(|slot| slot.get_or_init(|| self.build_terrain_pipeline(device, "terrain-low", "fs_terrain_enc", SCENE_FORMAT, &[("TERRAIN_LOW", 1.0)])))
+        self.terrain_low.as_ref().map(|slot| slot.get_or_init(|| self.build_terrain_pipeline(device, "terrain-low", "fs_terrain_enc", scene_format(), &[("TERRAIN_LOW", 1.0)])))
     }
 
     fn grass(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
@@ -3741,7 +3754,7 @@ impl ViewportPipelines {
             device,
             "ssao apply",
             "fs_ssao_apply",
-            SCENE_FORMAT,
+            scene_format(),
             Some(wgpu::BlendState {
                 color: wgpu::BlendComponent {
                     src_factor: wgpu::BlendFactor::Zero,
@@ -3963,7 +3976,7 @@ fn opaque_part_pipeline_inner(
             module: shader,
             entry_point: Some("fs_part_enc"),
             compilation_options: wgpu::PipelineCompilationOptions { constants, ..Default::default() },
-            targets: &[Some(wgpu::ColorTargetState { format: SCENE_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            targets: &[Some(wgpu::ColorTargetState { format: scene_format(), blend: None, write_mask: wgpu::ColorWrites::ALL })],
         }),
         multiview_mask: None,
         cache: crate::pipeline_cache::current(),
@@ -4046,7 +4059,7 @@ fn supports_two_samples(rs: &egui_wgpu::RenderState) -> bool {
     if !rs.device.features().contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES) {
         return false;
     }
-    [SCENE_FORMAT, DEPTH_FORMAT, crate::highlight::MASK_FORMAT].into_iter().all(|format| {
+    [scene_format(), DEPTH_FORMAT, crate::highlight::MASK_FORMAT].into_iter().all(|format| {
         let flags = rs.adapter.get_texture_format_features(format).flags;
         flags.sample_count_supported(2)
             && (format == DEPTH_FORMAT || flags.contains(Flags::MULTISAMPLE_RESOLVE))
@@ -5535,7 +5548,7 @@ impl Renderer {
     fn read_hdr_layer(&self, rs: &egui_wgpu::RenderState, texture: &wgpu::Texture, size: [u32; 2], layer: u32) -> Option<(u32,u32,Vec<u8>)> {
         crate::render_thread::wait();
         let [w, h] = size;
-        let encoded_10a2 = texture.format() == SCENE_FORMAT;
+        let encoded_10a2 = texture.format() == scene_format();
         let bpp = if encoded_10a2 { 4 } else { 8 };
         let row = (w * bpp).div_ceil(256) * 256;
         let buf = rs.device.create_buffer(&wgpu::BufferDescriptor {
@@ -7300,7 +7313,7 @@ impl Renderer {
         let mut owned_textures: Vec<wgpu::Texture> = Vec::with_capacity(8);
         let hdr = tex(
             "viewport-hdr",
-            SCENE_FORMAT,
+            scene_format(),
             1,
             wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
@@ -7310,7 +7323,7 @@ impl Renderer {
         let msaa_view = if samples == 1 {
             hdr_view.clone()
         } else {
-            let t = tex("viewport-msaa", SCENE_FORMAT, samples,
+            let t = tex("viewport-msaa", scene_format(), samples,
                 wgpu::TextureUsages::RENDER_ATTACHMENT);
             let v = t.create_view(&Default::default());
             owned_textures.push(t);
@@ -7325,7 +7338,7 @@ impl Renderer {
         );
         let scene_copy = tex(
             "viewport-scene-copy",
-            SCENE_FORMAT,
+            scene_format(),
             1,
             wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         );
@@ -7550,7 +7563,7 @@ impl Renderer {
             }
         }
         let pass = self.forcefield[slot].get_or_insert_with(|| {
-            crate::with_shader_stack(|| crate::forcefield::ForceFieldPass::new(&rs.device, &rs.queue, SCENE_FORMAT, t.samples))
+            crate::with_shader_stack(|| crate::forcefield::ForceFieldPass::new(&rs.device, &rs.queue, scene_format(), t.samples))
         });
         let encoder = self
             .post_encoder
@@ -7610,7 +7623,9 @@ impl Renderer {
                 probe,
             );
         }
+        log::info!("[world-gui] finish_frame(): submit viewport post encoder (includes world gui effects when present)");
         crate::render_thread::perform(&rs.queue, vec![encoder], None);
+        log::info!("[world-gui] finish_frame(): submit returned");
     }
 
     /// The pixel dimensions of the current viewport display target, if rendered.
@@ -8595,7 +8610,7 @@ impl Renderer {
                             queue,
                             globals_layout,
                             &src,
-                            SCENE_FORMAT,
+                            scene_format(),
                             DEPTH_FORMAT,
                             samples,
                         )

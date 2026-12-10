@@ -1454,10 +1454,11 @@ pub struct WorldGuiPass {
     /// legacy curve particles (additive, premultiplied crazy, lit modulate).
     strip_pipeline: wgpu::RenderPipeline,
     particle_pipeline: wgpu::RenderPipeline,
-    sparkles_pipeline: wgpu::RenderPipeline,
-    curve_add_pipeline: wgpu::RenderPipeline,
-    curve_crazy_pipeline: wgpu::RenderPipeline,
-    curve_modulate_pipeline: wgpu::RenderPipeline,
+    /// Optional for diagnostic isolation (RUSTUDIO_WGUI_FX). Default: Some.
+    sparkles_pipeline: Option<wgpu::RenderPipeline>,
+    curve_add_pipeline: Option<wgpu::RenderPipeline>,
+    curve_crazy_pipeline: Option<wgpu::RenderPipeline>,
+    curve_modulate_pipeline: Option<wgpu::RenderPipeline>,
     /// SurfaceGuis kept on the GPU (`SurfaceRun`): their pipelines into the
     /// shown view (`draw`) and the R10G10B10A2 scene buffer (`effects`); the
     /// kept meshes; and the frame's placements (a storage binding: never
@@ -1493,6 +1494,50 @@ pub struct WorldGuiPass {
 /// Studio's R10G10B10A2 sqrt-encoded scene target
 /// (`e = sqrt(clamp(L * 0.25 * exposure, 0, 1))`, render.rs `SCENE_FORMAT`).
 const FX_BUF_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
+
+/// Diagnostic toggles for isolating PowerVR device-lost in WorldGui FX pipelines.
+/// Default (no env): all enabled, original format. Reversible, no permanent workaround.
+/// RUSTUDIO_WGUI_FX=base                -> disable sparkles + curves (base FX only)
+/// RUSTUDIO_WGUI_FX=base,sparkles       -> base + sparkles only
+/// RUSTUDIO_WGUI_FX=base,curve_add      -> base + curve_add only
+/// RUSTUDIO_WGUI_FX=base,curve_crazy    -> base + curve_crazy only
+/// RUSTUDIO_WGUI_FX=base,curve_modulate -> base + curve_modulate only
+/// RUSTUDIO_WGUI_FX=rgba16              -> use Rgba16Float for FX buffer format
+/// Combinations are comma-separated; "all" (or empty) means normal behavior.
+#[derive(Clone, Copy, Debug)]
+struct FxDiag {
+    sparkles: bool,
+    curve_add: bool,
+    curve_crazy: bool,
+    curve_modulate: bool,
+    rgba16: bool,
+}
+
+impl FxDiag {
+    fn from_env() -> Self {
+        let v = std::env::var("RUSTUDIO_WGUI_FX").unwrap_or_default().to_ascii_lowercase();
+        let has = |name: &str| v.split(',').any(|s| s.trim() == name);
+        let base_only = has("base");
+        let all = v.is_empty() || has("all");
+        // Default (empty/all): everything enabled.
+        // "base": disable all 4 extra FX pipelines; re-enable individually by name.
+        // "rgba16": format toggle only (does not disable pipelines unless "base" is set).
+        let d = Self {
+            sparkles: if all { true } else if base_only { has("sparkles") } else { true },
+            curve_add: if all { true } else if base_only { has("curve_add") } else { true },
+            curve_crazy: if all { true } else if base_only { has("curve_crazy") } else { true },
+            curve_modulate: if all { true } else if base_only { has("curve_modulate") } else { true },
+            rgba16: has("rgba16"),
+        };
+        log::info!("[world-gui] FxDiag={d:?} (RUSTUDIO_WGUI_FX={v:?})");
+        d
+    }
+}
+
+fn fx_diag() -> FxDiag {
+    static ONCE: std::sync::OnceLock<FxDiag> = std::sync::OnceLock::new();
+    *ONCE.get_or_init(FxDiag::from_env)
+}
 
 /// Uniform-array capacities when the adapter has no storage buffers (OpenGL 4.0):
 /// 64 Glass entries (4096 B) and 64 vec4<u32> = 256 u32 glass indices (1024 B).
@@ -1535,7 +1580,7 @@ struct Upload {
     depth_bg: wgpu::BindGroup,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
     Gui,
     Strip,
@@ -1715,6 +1760,7 @@ fn draw_mips(
     mipped: &wgpu::Texture,
     mut dirty: Option<[u32; 4]>,
 ) {
+    log::info!("[world-gui] draw_mips(): begin (levels will be drawn)");
     let size = tex.size();
     let levels = mipped.mip_level_count();
     let level_view = |l: u32| {
@@ -1726,6 +1772,9 @@ fn draw_mips(
     };
     let mut source_size = [size.width, size.height];
     for l in 0..levels {
+        if l == 0 {
+            log::info!("[world-gui] draw_mips(): begin level 0 render pass (first use of mip pipeline)");
+        }
         let dst_size = [(size.width >> l).max(1), (size.height >> l).max(1)];
         dirty = dirty.map(|rect| mip_dirty_rect(rect, source_size, dst_size));
         source_size = dst_size;
@@ -1762,6 +1811,7 @@ fn draw_mips(
         pass.set_bind_group(0, &bg, &[]);
         pass.draw(0..3, 0..1);
     }
+    log::info!("[world-gui] draw_mips(): end");
 }
 
 /// The mip-chain copy `WorldGuiPass` makes of a `width` x `height` egui
@@ -1803,6 +1853,7 @@ fn mip_dirty_rect(rect: [u32; 4], source: [u32; 2], target: [u32; 2]) -> [u32; 4
 
 impl WorldGuiPass {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, target: wgpu::TextureFormat, samples: u32) -> Self {
+        log::info!("[world-gui] WorldGuiPass::new() start (target={target:?}, samples={samples})");
         let storage_buffers = device.limits().max_storage_buffers_per_shader_stage > 0;
         let mut source = if samples == 1 { SHADER.replace("texture_depth_multisampled_2d", "texture_depth_2d") } else { SHADER.to_owned() };
         if !storage_buffers {
@@ -1938,7 +1989,8 @@ impl WorldGuiPass {
         let particle_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32, 2 => Float32x3, 3 => Float32, 4 => Float32x3, 5 => Float32, 6 => Float32x2, 7 => Float32x2, 8 => Float32x2, 9 => Unorm8x4, 11 => Float32x4, 12 => Float32x3, 13 => Uint32x2];
         let surface_attrs = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Unorm8x4, 3 => Uint32];
         let gui_into = |label: &str, vs_entry: &str, stride: usize, attributes: &[wgpu::VertexAttribute]| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            log::info!("[world-gui] creating pipeline '{label}' vs={vs_entry} fs=fs");
+            let p = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {
@@ -1978,7 +2030,9 @@ impl WorldGuiPass {
                 multisample: wgpu::MultisampleState::default(),
                 multiview_mask: None,
                 cache: crate::pipeline_cache::current(),
-            })
+            });
+            log::info!("[world-gui] created pipeline '{label}'");
+            p
         };
         let pipeline = gui_into("world gui", "vs", std::mem::size_of::<GuiVertex>(), &attrs);
         let surface_pipeline = gui_into("world gui surfaces", "vs_surface", std::mem::size_of::<SurfaceVertex>(), &surface_attrs);
@@ -2020,16 +2074,19 @@ impl WorldGuiPass {
             ..Default::default()
         });
         crate::log_shader_naga("world gui mips", MIP_SHADER);
+        log::info!("[world-gui] creating shader module 'world gui mips'");
         let mip_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("world gui mips"),
             source: wgpu::ShaderSource::Wgsl(MIP_SHADER.into()),
         });
+        log::info!("[world-gui] creating pipeline layout 'world gui mips'");
         let mip_bgl = tex_bgl.clone();
         let mip_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("world gui mips"),
             bind_group_layouts: &[Some(&mip_bgl)],
             immediate_size: 0,
         });
+        log::info!("[world-gui] creating pipeline 'world gui mips'");
         let mip_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("world gui mips"),
             layout: Some(&mip_layout),
@@ -2055,11 +2112,13 @@ impl WorldGuiPass {
             multiview_mask: None,
             cache: crate::pipeline_cache::current(),
         });
+        log::info!("[world-gui] created pipeline 'world gui mips'");
         // Into the R10G10B10A2 effects buffer (`effects`) or direct-to-HDR
         // fallback when VRAM cannot fit `fx_tex`: world GUIs, strips,
         // particles and sparkles, premultiplied, alpha kept.
         let fx_into = |label: &str, format: wgpu::TextureFormat, vs_entry: &str, fs_entry: &str, stride: usize, step: wgpu::VertexStepMode, attributes: &[wgpu::VertexAttribute]| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            log::info!("[world-gui] creating pipeline '{label}' vs={vs_entry} fs={fs_entry} fmt={format:?}");
+            let p = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {
@@ -2094,18 +2153,43 @@ impl WorldGuiPass {
                 multisample: wgpu::MultisampleState::default(),
                 multiview_mask: None,
                 cache: crate::pipeline_cache::current(),
-            })
+            });
+            log::info!("[world-gui] created pipeline '{label}'");
+            p
         };
-        let fx_pipeline = fx_into("world gui effects", FX_BUF_FORMAT, "vs", "fs_fx_gui", std::mem::size_of::<GuiVertex>(), wgpu::VertexStepMode::Vertex, &attrs);
-        let strip_pipeline = fx_into("effects strips", FX_BUF_FORMAT, "vs_strip", "fs_fx_strip", std::mem::size_of::<FxVertex>(), wgpu::VertexStepMode::Vertex, &strip_attrs);
-        let particle_pipeline = fx_into("effects particles", FX_BUF_FORMAT, "vs_particle", "fs_fx_particle", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs);
-        let sparkles_pipeline = fx_into("effects sparkles", FX_BUF_FORMAT, "vs_sparkles", "fs_fx_sparkles", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs);
-        let curve_add_pipeline = fx_into("effects curve add", FX_BUF_FORMAT, "vs_sparkles", "fs_fx_curve_add", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs);
-        let curve_crazy_pipeline = fx_into("effects curve crazy", FX_BUF_FORMAT, "vs_sparkles", "fs_fx_curve_crazy", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs);
-        let curve_modulate_pipeline = fx_into("effects curve modulate", FX_BUF_FORMAT, "vs_particle", "fs_fx_curve_modulate", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs);
+        let diag = fx_diag();
+        let fx_format = if diag.rgba16 { wgpu::TextureFormat::Rgba16Float } else { FX_BUF_FORMAT };
+        log::info!("[world-gui] FX format={fx_format:?} (rgba16_toggle={})", diag.rgba16);
+        let fx_pipeline = fx_into("world gui effects", fx_format, "vs", "fs_fx_gui", std::mem::size_of::<GuiVertex>(), wgpu::VertexStepMode::Vertex, &attrs);
+        let strip_pipeline = fx_into("effects strips", fx_format, "vs_strip", "fs_fx_strip", std::mem::size_of::<FxVertex>(), wgpu::VertexStepMode::Vertex, &strip_attrs);
+        let particle_pipeline = fx_into("effects particles", fx_format, "vs_particle", "fs_fx_particle", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs);
+        let sparkles_pipeline = if diag.sparkles {
+            Some(fx_into("effects sparkles", fx_format, "vs_sparkles", "fs_fx_sparkles", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs))
+        } else {
+            log::info!("[world-gui] SKIP pipeline 'effects sparkles' (RUSTUDIO_WGUI_FX)");
+            None
+        };
+        let curve_add_pipeline = if diag.curve_add {
+            Some(fx_into("effects curve add", fx_format, "vs_sparkles", "fs_fx_curve_add", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs))
+        } else {
+            log::info!("[world-gui] SKIP pipeline 'effects curve add' (RUSTUDIO_WGUI_FX)");
+            None
+        };
+        let curve_crazy_pipeline = if diag.curve_crazy {
+            Some(fx_into("effects curve crazy", fx_format, "vs_sparkles", "fs_fx_curve_crazy", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs))
+        } else {
+            log::info!("[world-gui] SKIP pipeline 'effects curve crazy' (RUSTUDIO_WGUI_FX)");
+            None
+        };
+        let curve_modulate_pipeline = if diag.curve_modulate {
+            Some(fx_into("effects curve modulate", fx_format, "vs_particle", "fs_fx_curve_modulate", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs))
+        } else {
+            log::info!("[world-gui] SKIP pipeline 'effects curve modulate' (RUSTUDIO_WGUI_FX)");
+            None
+        };
         let surface_pipelines = [
             surface_pipeline,
-            fx_into("world gui surfaces effects", FX_BUF_FORMAT, "vs_surface", "fs_fx_gui", std::mem::size_of::<SurfaceVertex>(), wgpu::VertexStepMode::Vertex, &surface_attrs),
+            fx_into("world gui surfaces effects", fx_format, "vs_surface", "fs_fx_gui", std::mem::size_of::<SurfaceVertex>(), wgpu::VertexStepMode::Vertex, &surface_attrs),
         ];
         let no_lights = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("effects no lights"),
@@ -2148,6 +2232,7 @@ impl WorldGuiPass {
                 ],
             })
         };
+        log::info!("[world-gui] WorldGuiPass::new() all pipelines created; constructing pass");
         WorldGuiPass {
             white,
             fx_pipeline,
@@ -2872,54 +2957,75 @@ impl WorldGuiPass {
         }
     }
 
-    fn record(&self, pass: &mut wgpu::RenderPass<'_>, pipes: [&wgpu::RenderPipeline; 8], up: &Upload) {
+    fn record(&self, pass: &mut wgpu::RenderPass<'_>, pipes: [Option<&wgpu::RenderPipeline>; 8], up: &Upload) {
         pass.set_bind_group(0, &up.depth_bg, &[]);
         let mut bound = None;
+        let mut disabled_mask: u32 = 0;
         for (kind, bg, start, end) in &self.scratch_draws {
+            let kind_bit = 1u32 << (*kind as u32);
+            if disabled_mask & kind_bit != 0 {
+                continue;
+            }
             if bound != Some(*kind) {
+                let pipe = pipes[match kind {
+                    Kind::Gui => 0,
+                    Kind::Strip => 1,
+                    Kind::Particles => 2,
+                    Kind::Sparkles => 3,
+                    Kind::Surface => 4,
+                    Kind::CurveAdd => 5,
+                    Kind::CurveCrazy => 6,
+                    Kind::CurveModulate => 7,
+                }];
+                let Some(pipe) = pipe else {
+                    log::info!("[world-gui] SKIP draw kind={kind:?} (pipeline disabled by RUSTUDIO_WGUI_FX)");
+                    disabled_mask |= kind_bit;
+                    continue;
+                };
+                log::info!("[world-gui] use pipeline kind={kind:?}");
                 let [b0, b1, b2, b3, b4] = &self.bufs;
                 match kind {
                     Kind::Gui => {
                         let (Some(vb), Some(ib)) = (b0, b1) else { continue };
-                        pass.set_pipeline(pipes[0]);
+                        pass.set_pipeline(pipe);
                         pass.set_vertex_buffer(0, vb.slice(..));
                         pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
                     }
                     Kind::Surface => {
                         let (Some(vb), Some(ib)) = (&self.surface.buf, b1) else { continue };
-                        pass.set_pipeline(pipes[4]);
+                        pass.set_pipeline(pipe);
                         pass.set_vertex_buffer(0, vb.slice(..));
                         pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
                     }
                     Kind::Strip => {
                         let (Some(vb), Some(ib)) = (b2, b3) else { continue };
-                        pass.set_pipeline(pipes[1]);
+                        pass.set_pipeline(pipe);
                         pass.set_vertex_buffer(0, vb.slice(..));
                         pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
                     }
                     Kind::Particles => {
                         let Some(vb) = b4 else { continue };
-                        pass.set_pipeline(pipes[2]);
+                        pass.set_pipeline(pipe);
                         pass.set_vertex_buffer(0, vb.slice(..));
                     }
                     Kind::Sparkles => {
                         let Some(vb) = b4 else { continue };
-                        pass.set_pipeline(pipes[3]);
+                        pass.set_pipeline(pipe);
                         pass.set_vertex_buffer(0, vb.slice(..));
                     }
                     Kind::CurveAdd => {
                         let Some(vb) = b4 else { continue };
-                        pass.set_pipeline(pipes[5]);
+                        pass.set_pipeline(pipe);
                         pass.set_vertex_buffer(0, vb.slice(..));
                     }
                     Kind::CurveCrazy => {
                         let Some(vb) = b4 else { continue };
-                        pass.set_pipeline(pipes[6]);
+                        pass.set_pipeline(pipe);
                         pass.set_vertex_buffer(0, vb.slice(..));
                     }
                     Kind::CurveModulate => {
                         let Some(vb) = b4 else { continue };
-                        pass.set_pipeline(pipes[7]);
+                        pass.set_pipeline(pipe);
                         pass.set_vertex_buffer(0, vb.slice(..));
                     }
                 }
@@ -2955,9 +3061,11 @@ impl WorldGuiPass {
         fog: [f32; 4],
         fog_rgb: [f32; 3],
     ) {
+        log::info!("[world-gui] draw(): begin upload/encode");
         let mut enc = rs.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("world gui") });
         let Some(up) = self.upload(rs, &mut enc, depth, batches, None, tone_curve, fog, fog_rgb, 1.0) else { return };
         {
+            log::info!("[world-gui] draw(): begin render pass 'world gui'");
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("world gui"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2974,20 +3082,23 @@ impl WorldGuiPass {
             self.record(
                 &mut pass,
                 [
-                    &self.pipeline,
-                    &self.strip_pipeline,
-                    &self.particle_pipeline,
-                    &self.sparkles_pipeline,
-                    &self.surface_pipelines[0],
-                    &self.curve_add_pipeline,
-                    &self.curve_crazy_pipeline,
-                    &self.curve_modulate_pipeline,
+                    Some(&self.pipeline),
+                    Some(&self.strip_pipeline),
+                    Some(&self.particle_pipeline),
+                    self.sparkles_pipeline.as_ref(),
+                    Some(&self.surface_pipelines[0]),
+                    self.curve_add_pipeline.as_ref(),
+                    self.curve_crazy_pipeline.as_ref(),
+                    self.curve_modulate_pipeline.as_ref(),
                 ],
                 &up,
             );
+            log::info!("[world-gui] draw(): end render pass 'world gui'");
         }
         self.clear_scratch();
+        log::info!("[world-gui] draw(): submit 'gpu: world gui'");
         crate::gpu_timing::submit(&rs.device, &rs.queue, "gpu: world gui", [enc]);
+        log::info!("[world-gui] draw(): submit returned");
     }
 
     /// Draws world GUIs and effects directly into the scene's R10G10B10A2
@@ -3023,6 +3134,7 @@ impl WorldGuiPass {
         // sqrt-encoded buffer, so world GUIs and effects blend directly into it
         // with zero intermediate texture VRAM or encode/decode passes.
         {
+            log::info!("[world-gui] effects(): begin render pass 'effects'");
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("effects"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -3039,19 +3151,21 @@ impl WorldGuiPass {
             self.record(
                 &mut pass,
                 [
-                    &self.fx_pipeline,
-                    &self.strip_pipeline,
-                    &self.particle_pipeline,
-                    &self.sparkles_pipeline,
-                    &self.surface_pipelines[1],
-                    &self.curve_add_pipeline,
-                    &self.curve_crazy_pipeline,
-                    &self.curve_modulate_pipeline,
+                    Some(&self.fx_pipeline),
+                    Some(&self.strip_pipeline),
+                    Some(&self.particle_pipeline),
+                    self.sparkles_pipeline.as_ref(),
+                    Some(&self.surface_pipelines[1]),
+                    self.curve_add_pipeline.as_ref(),
+                    self.curve_crazy_pipeline.as_ref(),
+                    self.curve_modulate_pipeline.as_ref(),
                 ],
                 &up,
             );
+            log::info!("[world-gui] effects(): end render pass 'effects'");
         }
         self.clear_scratch();
+        log::info!("[world-gui] effects(): mark 'gpu: world gui effects' (submit happens in caller)");
         crate::gpu_timing::mark(enc, "gpu: world gui effects");
     }
 }
