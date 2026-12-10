@@ -1512,6 +1512,7 @@ struct FxDiag {
     pipe_effects_curve_crazy: bool,
     pipe_effects_curve_modulate: bool,
     fx_format: crate::wgui_diag::FxFormatSel,
+    world_gui_effects_variant: crate::wgui_diag::WorldGuiEffectsVariant,
 }
 
 fn fx_diag() -> FxDiag {
@@ -1528,10 +1529,11 @@ fn fx_diag() -> FxDiag {
         pipe_effects_curve_crazy: cfg.pipe_effects_curve_crazy,
         pipe_effects_curve_modulate: cfg.pipe_effects_curve_modulate,
         fx_format: cfg.fx_format,
+        world_gui_effects_variant: cfg.world_gui_effects_variant,
     };
     log::info!("[wgui-diag] startup effective: {}", cfg.effective_summary());
-    log::info!("[wgui-diag] FxDiag pipelines/gui_effects={} surfaces_effects={} strips={} particles={} sparkles={} curve_add={} curve_crazy={} curve_modulate={} fx_format={}",
-        d.pipe_world_gui_effects, d.pipe_world_gui_surfaces_effects, d.pipe_effects_strips, d.pipe_effects_particles, d.pipe_effects_sparkles, d.pipe_effects_curve_add, d.pipe_effects_curve_crazy, d.pipe_effects_curve_modulate, d.fx_format.as_str());
+    log::info!("[wgui-diag] FxDiag pipelines/gui_effects={} surfaces_effects={} strips={} particles={} sparkles={} curve_add={} curve_crazy={} curve_modulate={} fx_format={} gui_effects_variant={} ({})",
+        d.pipe_world_gui_effects, d.pipe_world_gui_surfaces_effects, d.pipe_effects_strips, d.pipe_effects_particles, d.pipe_effects_sparkles, d.pipe_effects_curve_add, d.pipe_effects_curve_crazy, d.pipe_effects_curve_modulate, d.fx_format.as_str(), d.world_gui_effects_variant.as_str(), d.world_gui_effects_variant.description());
     d
 }
 
@@ -2112,8 +2114,80 @@ impl WorldGuiPass {
         // Into the R10G10B10A2 effects buffer (`effects`) or direct-to-HDR
         // fallback when VRAM cannot fit `fx_tex`: world GUIs, strips,
         // particles and sparkles, premultiplied, alpha kept.
-        let fx_into = |label: &str, format: wgpu::TextureFormat, vs_entry: &str, fs_entry: &str, stride: usize, step: wgpu::VertexStepMode, attributes: &[wgpu::VertexAttribute]| {
-            log::info!("[world-gui] creating pipeline '{label}' vs={vs_entry} fs={fs_entry} fmt={format:?}");
+        let fx_blend = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        let gui_blend = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::OneMinusDstAlpha,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        let blend_desc = |b: &wgpu::BlendState| -> String {
+            format!(
+                "color(src={:?},dst={:?},op={:?}) alpha(src={:?},dst={:?},op={:?})",
+                b.color.src_factor, b.color.dst_factor, b.color.operation,
+                b.alpha.src_factor, b.alpha.dst_factor, b.alpha.operation
+            )
+        };
+        let attrs_desc = |attributes: &[wgpu::VertexAttribute]| -> String {
+            let mut out = String::new();
+            for (i, a) in attributes.iter().enumerate() {
+                if i > 0 { out.push_str(", "); }
+                out.push_str(&format!("{{loc={},off={},fmt={:?}}}", a.shader_location, a.offset, a.format));
+            }
+            out
+        };
+
+        let fx_into = |label: &str,
+                       format: wgpu::TextureFormat,
+                       vs_entry: &str,
+                       fs_entry: &str,
+                       stride: usize,
+                       step: wgpu::VertexStepMode,
+                       attributes: &[wgpu::VertexAttribute],
+                       blend: wgpu::BlendState,
+                       variant_label: &str,
+                       instrument: bool| {
+            let step_name = match step {
+                wgpu::VertexStepMode::Vertex => "Vertex",
+                wgpu::VertexStepMode::Instance => "Instance",
+            };
+            let desc = format!(
+                "variant={} shader_module=world gui (wgsl) vs={} fs={} fmt={:?} buffers=1 stride={} step={} attrs={} attr_list=[{}] blend={} write_mask=ALL primitive={:?} depth_stencil=None multisample={:?} multiview_mask=None cache={} bind_group_layouts=2(depth_bgl=Some,tex_bgl=Some) immediate_size=0 layout=world gui",
+                variant_label,
+                vs_entry,
+                fs_entry,
+                format,
+                stride,
+                step_name,
+                attributes.len(),
+                attrs_desc(attributes),
+                blend_desc(&blend),
+                wgpu::PrimitiveState::default(),
+                wgpu::MultisampleState::default(),
+                crate::pipeline_cache::current().is_some(),
+            );
+            log::info!("[world-gui] creating pipeline '{label}' vs={vs_entry} fs={fs_entry} fmt={format:?} variant={variant_label}");
+            if instrument {
+                crate::gpu_health::pipeline_create_begin(label, &desc);
+                log::error!("[wgui-diag] PIPELINE_CREATE_DESCRIPTOR name={label} {desc}");
+            }
             let p = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&layout),
@@ -2129,18 +2203,7 @@ impl WorldGuiPass {
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: Some(wgpu::BlendState {
-                            color: wgpu::BlendComponent {
-                                src_factor: wgpu::BlendFactor::One,
-                                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                                operation: wgpu::BlendOperation::Add,
-                            },
-                            alpha: wgpu::BlendComponent {
-                                src_factor: wgpu::BlendFactor::Zero,
-                                dst_factor: wgpu::BlendFactor::One,
-                                operation: wgpu::BlendOperation::Add,
-                            },
-                        }),
+                        blend: Some(blend),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -2150,57 +2213,68 @@ impl WorldGuiPass {
                 multiview_mask: None,
                 cache: crate::pipeline_cache::current(),
             });
-            log::info!("[wgui-diag] CREATED pipeline '{label}'");
+            if instrument {
+                crate::gpu_health::pipeline_create_end(label);
+            }
+            log::info!("[wgui-diag] CREATED pipeline '{label}' variant={variant_label}");
             p
         };
         let diag = fx_diag();
         let fx_format = diag.fx_format.to_wgpu();
         log::info!("[wgui-diag] requested/applied fx_format={} (wgpu={fx_format:?})", diag.fx_format.as_str());
 
+        let (gui_fx_fs, gui_fx_blend, gui_fx_variant_label) = match diag.world_gui_effects_variant {
+            crate::wgui_diag::WorldGuiEffectsVariant::A => ("fs", gui_blend, "A(fs+gui_blend)"),
+            crate::wgui_diag::WorldGuiEffectsVariant::B => ("fs_fx_gui", fx_blend, "B(fs_fx_gui+fx_blend,default)"),
+            crate::wgui_diag::WorldGuiEffectsVariant::C => ("fs_fx_gui", gui_blend, "C(fs_fx_gui+gui_blend)"),
+            crate::wgui_diag::WorldGuiEffectsVariant::D => ("fs", fx_blend, "D(fs+fx_blend)"),
+        };
+        log::info!("[wgui-diag] world gui effects PhaseE2 variant selected: {} (fs={}, blend={})", gui_fx_variant_label, gui_fx_fs, blend_desc(&gui_fx_blend));
+
         let fx_pipeline = if diag.pipe_world_gui_effects {
-            Some(fx_into("world gui effects", fx_format, "vs", "fs_fx_gui", std::mem::size_of::<GuiVertex>(), wgpu::VertexStepMode::Vertex, &attrs))
+            Some(fx_into("world gui effects", fx_format, "vs", gui_fx_fs, std::mem::size_of::<GuiVertex>(), wgpu::VertexStepMode::Vertex, &attrs, gui_fx_blend, gui_fx_variant_label, true))
         } else {
             log::warn!("[wgui-diag] SKIPPED pipeline 'world gui effects' (disabled by config)");
             None
         };
         let strip_pipeline = if diag.pipe_effects_strips {
-            Some(fx_into("effects strips", fx_format, "vs_strip", "fs_fx_strip", std::mem::size_of::<FxVertex>(), wgpu::VertexStepMode::Vertex, &strip_attrs))
+            Some(fx_into("effects strips", fx_format, "vs_strip", "fs_fx_strip", std::mem::size_of::<FxVertex>(), wgpu::VertexStepMode::Vertex, &strip_attrs, fx_blend, "default(fs_fx_strip+fx_blend)", true))
         } else {
             log::warn!("[wgui-diag] SKIPPED pipeline 'effects strips' (disabled by config)");
             None
         };
         let particle_pipeline = if diag.pipe_effects_particles {
-            Some(fx_into("effects particles", fx_format, "vs_particle", "fs_fx_particle", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs))
+            Some(fx_into("effects particles", fx_format, "vs_particle", "fs_fx_particle", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs, fx_blend, "default", false))
         } else {
             log::warn!("[wgui-diag] SKIPPED pipeline 'effects particles' (disabled by config)");
             None
         };
         let sparkles_pipeline = if diag.pipe_effects_sparkles {
-            Some(fx_into("effects sparkles", fx_format, "vs_sparkles", "fs_fx_sparkles", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs))
+            Some(fx_into("effects sparkles", fx_format, "vs_sparkles", "fs_fx_sparkles", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs, fx_blend, "default", false))
         } else {
             log::warn!("[wgui-diag] SKIPPED pipeline 'effects sparkles' (disabled by config)");
             None
         };
         let curve_add_pipeline = if diag.pipe_effects_curve_add {
-            Some(fx_into("effects curve add", fx_format, "vs_sparkles", "fs_fx_curve_add", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs))
+            Some(fx_into("effects curve add", fx_format, "vs_sparkles", "fs_fx_curve_add", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs, fx_blend, "default", false))
         } else {
             log::warn!("[wgui-diag] SKIPPED pipeline 'effects curve add' (disabled by config)");
             None
         };
         let curve_crazy_pipeline = if diag.pipe_effects_curve_crazy {
-            Some(fx_into("effects curve crazy", fx_format, "vs_sparkles", "fs_fx_curve_crazy", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs))
+            Some(fx_into("effects curve crazy", fx_format, "vs_sparkles", "fs_fx_curve_crazy", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs, fx_blend, "default", false))
         } else {
             log::warn!("[wgui-diag] SKIPPED pipeline 'effects curve crazy' (disabled by config)");
             None
         };
         let curve_modulate_pipeline = if diag.pipe_effects_curve_modulate {
-            Some(fx_into("effects curve modulate", fx_format, "vs_particle", "fs_fx_curve_modulate", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs))
+            Some(fx_into("effects curve modulate", fx_format, "vs_particle", "fs_fx_curve_modulate", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs, fx_blend, "default", false))
         } else {
             log::warn!("[wgui-diag] SKIPPED pipeline 'effects curve modulate' (disabled by config)");
             None
         };
         let surface_effects_pipeline = if diag.pipe_world_gui_surfaces_effects {
-            Some(fx_into("world gui surfaces effects", fx_format, "vs_surface", "fs_fx_gui", std::mem::size_of::<SurfaceVertex>(), wgpu::VertexStepMode::Vertex, &surface_attrs))
+            Some(fx_into("world gui surfaces effects", fx_format, "vs_surface", "fs_fx_gui", std::mem::size_of::<SurfaceVertex>(), wgpu::VertexStepMode::Vertex, &surface_attrs, fx_blend, "default(fs_fx_gui+fx_blend)", true))
         } else {
             log::warn!("[wgui-diag] SKIPPED pipeline 'world gui surfaces effects' (disabled by config)");
             None

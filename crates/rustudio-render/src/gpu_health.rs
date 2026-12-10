@@ -28,6 +28,40 @@ static OOM_EPOCH: AtomicU64 = AtomicU64::new(0);
 /// editor's Output; taken once.
 static UNCAPTURED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 static UNCAPTURED_COUNT: AtomicUsize = AtomicUsize::new(0);
+/// Last pipeline creation phase (diagnostic; surgical). Not a driver instruction trace.
+static PIPE_CREATE_BEGIN_LOCK: OnceLock<std::sync::Mutex<Option<String>>> = OnceLock::new();
+static PIPE_CREATE_END_LOCK: OnceLock<std::sync::Mutex<Option<String>>> = OnceLock::new();
+
+fn pipe_begin_slot() -> &'static std::sync::Mutex<Option<String>> {
+    PIPE_CREATE_BEGIN_LOCK.get_or_init(|| std::sync::Mutex::new(None))
+}
+fn pipe_end_slot() -> &'static std::sync::Mutex<Option<String>> {
+    PIPE_CREATE_END_LOCK.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// Diagnostic marker: call immediately before a wgpu pipeline creation call.
+pub fn pipeline_create_begin(name: &str, detail: &str) {
+    let msg = format!("name={name} | {detail}");
+    if let Ok(mut g) = pipe_begin_slot().lock() { *g = Some(msg.clone()); }
+    log::error!(target: "rustudio::gpu", "[wgui-diag] PIPELINE_CREATE_BEGIN {msg}");
+}
+/// Diagnostic marker: call only after the wgpu pipeline creation call returned.
+pub fn pipeline_create_end(name: &str) {
+    let msg = name.to_string();
+    if let Ok(mut g) = pipe_end_slot().lock() { *g = Some(msg.clone()); }
+    log::error!(target: "rustudio::gpu", "[wgui-diag] PIPELINE_CREATE_END name={msg}");
+}
+pub fn last_pipeline_create_begin() -> Option<String> {
+    pipe_begin_slot().lock().ok().and_then(|g| g.clone())
+}
+pub fn last_pipeline_create_end() -> Option<String> {
+    pipe_end_slot().lock().ok().and_then(|g| g.clone())
+}
+pub fn last_pipeline_phase_summary() -> String {
+    let b = last_pipeline_create_begin().unwrap_or_else(|| "<none>".to_string());
+    let e = last_pipeline_create_end().unwrap_or_else(|| "<none>".to_string());
+    format!("last_PIPELINE_CREATE_BEGIN=[{b}] last_PIPELINE_CREATE_END=[{e}]")
+}
 
 fn describe(info: &wgpu::AdapterInfo) -> String {
     format!(
@@ -60,7 +94,8 @@ pub fn watch(adapter: &wgpu::Adapter, device: &wgpu::Device) {
         };
         // Every one goes to the diagnostic log (the first 200 in full).
         if n < 200 {
-            log::error!(target: "rustudio::gpu", "{kind} on {gpu}: {error:?}");
+            let phase = last_pipeline_phase_summary();
+            log::error!(target: "rustudio::gpu", "{kind} on {gpu}: {error:?} | {phase}");
         }
         if n == 0 {
             let detail = error.to_string();
@@ -79,8 +114,10 @@ pub fn watch(adapter: &wgpu::Adapter, device: &wgpu::Device) {
             return;
         }
         let gpu = ADAPTER.get().map(String::as_str).unwrap_or("unknown GPU");
-        let text = format!("GPU device lost on {gpu}: {message}");
+        let phase = last_pipeline_phase_summary();
+        let text = format!("GPU device lost on {gpu}: {message} | {phase}");
         log::error!(target: "rustudio::gpu", "{text}");
+        log::error!(target: "rustudio::gpu", "[wgui-diag] DEVICE_LOST_CONTEXT reason={reason:?} original_message={message} {phase} (note: phase is last wgpu create_render_pipeline marker observed; not a driver-internal instruction)");
         let _ = LOST.set(text);
     });
 }

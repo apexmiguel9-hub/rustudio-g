@@ -49,6 +49,43 @@ pub enum LogLevel {
     Info,
     Debug,
 }
+
+/// Phase E2 diagnostic variant for the `world gui effects` pipeline only.
+/// Default is B (current production behavior): fs_fx_gui + FX blend.
+/// A/B/C/D are used to isolate fragment entry point vs blend state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorldGuiEffectsVariant {
+    /// A (control): fs + GUI blend (same combo as base "world gui")
+    A,
+    /// B (control/default): fs_fx_gui + FX blend (current behavior)
+    B,
+    /// C (experiment): fs_fx_gui + GUI blend
+    C,
+    /// D (experiment): fs + FX blend
+    D,
+}
+impl WorldGuiEffectsVariant {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "a" | "variant_a" | "fs_gui" => Some(Self::A),
+            "b" | "variant_b" | "fx_default" | "default" => Some(Self::B),
+            "c" | "variant_c" | "fxfs_guiblend" => Some(Self::C),
+            "d" | "variant_d" | "fs_fxblend" => Some(Self::D),
+            _ => None,
+        }
+    }
+    pub fn as_str(self) -> &'static str {
+        match self { Self::A => "A", Self::B => "B", Self::C => "C", Self::D => "D" }
+    }
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::A => "fs + GUI blend (control)",
+            Self::B => "fs_fx_gui + FX blend (default/control)",
+            Self::C => "fs_fx_gui + GUI blend (experiment)",
+            Self::D => "fs + FX blend (experiment)",
+        }
+    }
+}
 impl LogLevel {
     pub fn parse(s: &str) -> Option<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
@@ -95,6 +132,8 @@ pub struct WguiDiagConfig {
     pub pipe_effects_curve_add: bool,
     pub pipe_effects_curve_crazy: bool,
     pub pipe_effects_curve_modulate: bool,
+    /// Phase E2: variant for `world gui effects` only (startup-only). Default B.
+    pub world_gui_effects_variant: WorldGuiEffectsVariant,
     // dynamic (safe at frame boundary) - draw/use
     pub draw_world_gui_effects: bool,
     pub draw_effects_strips: bool,
@@ -125,6 +164,7 @@ impl Default for WguiDiagConfig {
             pipe_effects_curve_add: true,
             pipe_effects_curve_crazy: true,
             pipe_effects_curve_modulate: true,
+            world_gui_effects_variant: WorldGuiEffectsVariant::B,
             draw_world_gui_effects: true,
             draw_effects_strips: true,
             draw_effects_particles: true,
@@ -148,6 +188,7 @@ impl WguiDiagConfig {
         self.pipe_effects_strips == d.pipe_effects_strips && self.pipe_effects_particles == d.pipe_effects_particles &&
         self.pipe_effects_sparkles == d.pipe_effects_sparkles && self.pipe_effects_curve_add == d.pipe_effects_curve_add &&
         self.pipe_effects_curve_crazy == d.pipe_effects_curve_crazy && self.pipe_effects_curve_modulate == d.pipe_effects_curve_modulate &&
+        self.world_gui_effects_variant == d.world_gui_effects_variant &&
         self.draw_world_gui_effects == d.draw_world_gui_effects && self.draw_effects_strips == d.draw_effects_strips &&
         self.draw_effects_particles == d.draw_effects_particles && self.draw_effects_sparkles == d.draw_effects_sparkles &&
         self.draw_effects_curve_add == d.draw_effects_curve_add && self.draw_effects_curve_crazy == d.draw_effects_curve_crazy &&
@@ -156,11 +197,12 @@ impl WguiDiagConfig {
 
     pub fn effective_summary(&self) -> String {
         format!(
-            "source={} raw={:?} fx_format={} scene_format={} pipes(gui={},gui_surfaces={},gui_effects={},surf_effects={},strips={},particles={},sparkles={},curve_add={},curve_crazy={},curve_modulate={}) draws(gui_effects={},strips={},particles={},sparkles={},curve_add={},curve_crazy={},curve_modulate={}) log={} report_state={}",
+            "source={} raw={:?} fx_format={} scene_format={} pipes(gui={},gui_surfaces={},gui_effects={},surf_effects={},strips={},particles={},sparkles={},curve_add={},curve_crazy={},curve_modulate={}) gui_effects_variant={}({}) draws(gui_effects={},strips={},particles={},sparkles={},curve_add={},curve_crazy={},curve_modulate={}) log={} report_state={}",
             self.source, self.raw,
             self.fx_format.as_str(), self.scene_format.as_str(),
             on(self.pipe_world_gui), on(self.pipe_world_gui_surfaces), on(self.pipe_world_gui_effects), on(self.pipe_world_gui_surfaces_effects),
             on(self.pipe_effects_strips), on(self.pipe_effects_particles), on(self.pipe_effects_sparkles), on(self.pipe_effects_curve_add), on(self.pipe_effects_curve_crazy), on(self.pipe_effects_curve_modulate),
+            self.world_gui_effects_variant.as_str(), self.world_gui_effects_variant.description(),
             on(self.draw_world_gui_effects), on(self.draw_effects_strips), on(self.draw_effects_particles), on(self.draw_effects_sparkles), on(self.draw_effects_curve_add), on(self.draw_effects_curve_crazy), on(self.draw_effects_curve_modulate),
             self.log_level.as_str(), self.report_state
         )
@@ -271,6 +313,10 @@ fn apply_kv(cfg: &mut WguiDiagConfig, k: &str, v: &str) {
             else { push_warn(cfg, format!("unknown log_level={v:?} (expected off|error|warn|info|debug)")); }
         }
         "report_state" | "report" => set_bool(cfg, "report_state", v, |c,b| c.report_state=b),
+        "world_gui_effects_variant" | "gui_effects_variant" | "wgui_effects_variant" => {
+            if let Some(var) = WorldGuiEffectsVariant::parse(v) { cfg.world_gui_effects_variant = var; }
+            else { push_warn(cfg, format!("unknown world_gui_effects_variant={v:?} (expected A|B|C|D)")); }
+        }
         "all_fx_pipelines" => {
             if let Some(b) = parse_bool(v) { set_all_fx_pipes(cfg, b); }
             else { push_warn(cfg, format!("invalid bool for {k}={v:?}")); }
@@ -596,6 +642,7 @@ pub fn poll_dynamic_if_due() {
     if new_cfg.pipe_effects_curve_add != s.pipe_effects_curve_add { restart.push("pipe_effects_curve_add"); }
     if new_cfg.pipe_effects_curve_crazy != s.pipe_effects_curve_crazy { restart.push("pipe_effects_curve_crazy"); }
     if new_cfg.pipe_effects_curve_modulate != s.pipe_effects_curve_modulate { restart.push("pipe_effects_curve_modulate"); }
+    if new_cfg.world_gui_effects_variant != s.world_gui_effects_variant { restart.push("world_gui_effects_variant"); }
     if !restart.is_empty() {
         log::warn!("[wgui-diag] restart required for changed startup-only options: {}", restart.join(","));
     }
