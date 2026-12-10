@@ -51,6 +51,91 @@ pub mod snapshot;
 /// `shader.wgsl`.
 pub const SHADER_STACK_SIZE: usize = 8 * 1024 * 1024;
 
+/// Diagnostic World GUI FX config (shared, cached once).
+/// Source priority: env var `RUSTUDIO_WGUI_FX` -> Android app files dir `wgui_fx.txt` -> default.
+/// Default (empty/missing) preserves current behavior exactly.
+#[derive(Clone, Debug)]
+pub(crate) struct WguiFxConfig {
+    pub raw: String,
+    pub source: String,
+    pub gui_effects: bool,
+    pub sparkles: bool,
+    pub curve_add: bool,
+    pub curve_crazy: bool,
+    pub curve_modulate: bool,
+    pub rgba16: bool,
+}
+
+pub(crate) fn wgui_fx_config() -> &'static WguiFxConfig {
+    static ONCE: std::sync::OnceLock<WguiFxConfig> = std::sync::OnceLock::new();
+    ONCE.get_or_init(|| {
+        let (raw, source) = read_wgui_fx_mode();
+        let v = raw.trim().to_ascii_lowercase();
+        let has = |name: &str| v.split(',').any(|s| s.trim() == name);
+        let all = v.is_empty() || has("all");
+        let base_only = has("base");
+        let known = ["base", "all", "sparkles", "curve_add", "curve_crazy", "curve_modulate", "rgba16", "no_gui_effects"];
+        for tok in v.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            if !known.contains(&tok) {
+                log::warn!("[world-gui] wgui_fx unknown token={tok:?} (ignored); known: base,sparkles,curve_add,curve_crazy,curve_modulate,rgba16,no_gui_effects,all");
+            }
+        }
+        let cfg = WguiFxConfig {
+            raw: v.clone(),
+            source,
+            gui_effects: !has("no_gui_effects"),
+            sparkles: if all { true } else if base_only { has("sparkles") } else { true },
+            curve_add: if all { true } else if base_only { has("curve_add") } else { true },
+            curve_crazy: if all { true } else if base_only { has("curve_crazy") } else { true },
+            curve_modulate: if all { true } else if base_only { has("curve_modulate") } else { true },
+            rgba16: has("rgba16"),
+        };
+        log::info!(
+            "[world-gui] wgui_fx config source={} value={:?} parsed=(gui_effects={},sparkles={},curve_add={},curve_crazy={},curve_modulate={},rgba16={})",
+            cfg.source, cfg.raw, cfg.gui_effects, cfg.sparkles, cfg.curve_add, cfg.curve_crazy, cfg.curve_modulate, cfg.rgba16
+        );
+        cfg
+    })
+}
+
+fn read_wgui_fx_mode() -> (String, String) {
+    // 1) env var (desktop/dev/CI)
+    if let Ok(v) = std::env::var("RUSTUDIO_WGUI_FX") {
+        let t = v.trim().to_string();
+        if !t.is_empty() {
+            return (t, "env:RUSTUDIO_WGUI_FX".to_string());
+        }
+    }
+    // 2) Android app files dir (ADB-writable, app-specific). No hardcoded path.
+    #[cfg(target_os = "android")]
+    {
+        if let Some(dir) = rustudio_core::android_ffi::files_dir() {
+            let path = dir.join("wgui_fx.txt");
+            match std::fs::read_to_string(&path) {
+                Ok(v) => {
+                    let t = v.trim().to_string();
+                    if t.is_empty() {
+                        return (String::new(), format!("file-empty:{}", path.display()));
+                    }
+                    return (t, format!("file:{}", path.display()));
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    return (String::new(), format!("default(no-file:{})", path.display()));
+                }
+                Err(e) => {
+                    log::warn!("[world-gui] wgui_fx config read error path={} err={e}", path.display());
+                    return (String::new(), format!("default(read-error:{})", path.display()));
+                }
+            }
+        }
+        return (String::new(), "default(no-android-files-dir)".to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        (String::new(), "default(no-env)".to_string())
+    }
+}
+
 #[cfg(any(target_os = "ios", target_os = "android"))]
 std::thread_local! {
     static IN_SHADER_STACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };

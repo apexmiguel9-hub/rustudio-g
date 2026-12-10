@@ -1449,7 +1449,8 @@ pub struct WorldGuiPass {
     frame: u64,
     /// Effects (`effects`): their pipeline into the square-root buffer,
     /// the fill / square-back passes, and the buffer sized to the view.
-    fx_pipeline: wgpu::RenderPipeline,
+    /// Optional for diagnostic isolation (RUSTUDIO_WGUI_FX=no_gui_effects). Default: Some.
+    fx_pipeline: Option<wgpu::RenderPipeline>,
     /// Effects (FxFrame): beams / trails, particles, legacy sparkles, and
     /// legacy curve particles (additive, premultiplied crazy, lit modulate).
     strip_pipeline: wgpu::RenderPipeline,
@@ -1496,16 +1497,19 @@ pub struct WorldGuiPass {
 const FX_BUF_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
 
 /// Diagnostic toggles for isolating PowerVR device-lost in WorldGui FX pipelines.
-/// Default (no env): all enabled, original format. Reversible, no permanent workaround.
+/// Default (no config): all enabled, original format. Reversible, no permanent workaround.
+/// Config source (shared, cached once): env `RUSTUDIO_WGUI_FX` or Android app files dir `wgui_fx.txt`.
 /// RUSTUDIO_WGUI_FX=base                -> disable sparkles + curves (base FX only)
 /// RUSTUDIO_WGUI_FX=base,sparkles       -> base + sparkles only
 /// RUSTUDIO_WGUI_FX=base,curve_add      -> base + curve_add only
 /// RUSTUDIO_WGUI_FX=base,curve_crazy    -> base + curve_crazy only
 /// RUSTUDIO_WGUI_FX=base,curve_modulate -> base + curve_modulate only
-/// RUSTUDIO_WGUI_FX=rgba16              -> use Rgba16Float for FX buffer format
+/// RUSTUDIO_WGUI_FX=rgba16              -> use Rgba16Float for FX/scene format (diagnostic)
+/// RUSTUDIO_WGUI_FX=no_gui_effects      -> skip only "world gui effects" pipeline (diagnostic)
 /// Combinations are comma-separated; "all" (or empty) means normal behavior.
 #[derive(Clone, Copy, Debug)]
 struct FxDiag {
+    gui_effects: bool,
     sparkles: bool,
     curve_add: bool,
     curve_crazy: bool,
@@ -1513,30 +1517,18 @@ struct FxDiag {
     rgba16: bool,
 }
 
-impl FxDiag {
-    fn from_env() -> Self {
-        let v = std::env::var("RUSTUDIO_WGUI_FX").unwrap_or_default().to_ascii_lowercase();
-        let has = |name: &str| v.split(',').any(|s| s.trim() == name);
-        let base_only = has("base");
-        let all = v.is_empty() || has("all");
-        // Default (empty/all): everything enabled.
-        // "base": disable all 4 extra FX pipelines; re-enable individually by name.
-        // "rgba16": format toggle only (does not disable pipelines unless "base" is set).
-        let d = Self {
-            sparkles: if all { true } else if base_only { has("sparkles") } else { true },
-            curve_add: if all { true } else if base_only { has("curve_add") } else { true },
-            curve_crazy: if all { true } else if base_only { has("curve_crazy") } else { true },
-            curve_modulate: if all { true } else if base_only { has("curve_modulate") } else { true },
-            rgba16: has("rgba16"),
-        };
-        log::info!("[world-gui] FxDiag={d:?} (RUSTUDIO_WGUI_FX={v:?})");
-        d
-    }
-}
-
 fn fx_diag() -> FxDiag {
-    static ONCE: std::sync::OnceLock<FxDiag> = std::sync::OnceLock::new();
-    *ONCE.get_or_init(FxDiag::from_env)
+    let cfg = crate::wgui_fx_config();
+    let d = FxDiag {
+        gui_effects: cfg.gui_effects,
+        sparkles: cfg.sparkles,
+        curve_add: cfg.curve_add,
+        curve_crazy: cfg.curve_crazy,
+        curve_modulate: cfg.curve_modulate,
+        rgba16: cfg.rgba16,
+    };
+    log::info!("[world-gui] FxDiag={d:?} (source={}, value={:?})", cfg.source, cfg.raw);
+    d
 }
 
 /// Uniform-array capacities when the adapter has no storage buffers (OpenGL 4.0):
@@ -2160,7 +2152,12 @@ impl WorldGuiPass {
         let diag = fx_diag();
         let fx_format = if diag.rgba16 { wgpu::TextureFormat::Rgba16Float } else { FX_BUF_FORMAT };
         log::info!("[world-gui] FX format={fx_format:?} (rgba16_toggle={})", diag.rgba16);
-        let fx_pipeline = fx_into("world gui effects", fx_format, "vs", "fs_fx_gui", std::mem::size_of::<GuiVertex>(), wgpu::VertexStepMode::Vertex, &attrs);
+        let fx_pipeline = if diag.gui_effects {
+            Some(fx_into("world gui effects", fx_format, "vs", "fs_fx_gui", std::mem::size_of::<GuiVertex>(), wgpu::VertexStepMode::Vertex, &attrs))
+        } else {
+            log::info!("[world-gui] SKIP pipeline world gui effects (RUSTUDIO_WGUI_FX=no_gui_effects)");
+            None
+        };
         let strip_pipeline = fx_into("effects strips", fx_format, "vs_strip", "fs_fx_strip", std::mem::size_of::<FxVertex>(), wgpu::VertexStepMode::Vertex, &strip_attrs);
         let particle_pipeline = fx_into("effects particles", fx_format, "vs_particle", "fs_fx_particle", std::mem::size_of::<FxParticle>(), wgpu::VertexStepMode::Instance, &particle_attrs);
         let sparkles_pipeline = if diag.sparkles {
@@ -3151,7 +3148,7 @@ impl WorldGuiPass {
             self.record(
                 &mut pass,
                 [
-                    Some(&self.fx_pipeline),
+                    self.fx_pipeline.as_ref(),
                     Some(&self.strip_pipeline),
                     Some(&self.particle_pipeline),
                     self.sparkles_pipeline.as_ref(),

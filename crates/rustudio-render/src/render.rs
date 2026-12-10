@@ -27,12 +27,12 @@ use rustudio_core::math::Xform;
 /// `sqrt(clamp(L * 0.25 * exposure, 0, 1))`, cutting MSAA bandwidth in half
 /// and blending opaque, decals, and see-through parts in one pass.
 fn scene_format() -> wgpu::TextureFormat {
-    // Diagnostic only (RUSTUDIO_WGUI_FX=rgba16). Default unchanged.
+    // Diagnostic only (RUSTUDIO_WGUI_FX/wgui_fx.txt: rgba16). Default unchanged.
     static FMT: std::sync::OnceLock<wgpu::TextureFormat> = std::sync::OnceLock::new();
     *FMT.get_or_init(|| {
-        let v = std::env::var("RUSTUDIO_WGUI_FX").unwrap_or_default().to_ascii_lowercase();
-        if v.split(',').any(|s| s.trim() == "rgba16") {
-            log::info!("[world-gui] diagnostic scene format override: Rgba16Float");
+        let cfg = crate::wgui_fx_config();
+        if cfg.rgba16 {
+            log::info!("[world-gui] diagnostic scene format override: Rgba16Float (source={}, value={:?})", cfg.source, cfg.raw);
             wgpu::TextureFormat::Rgba16Float
         } else {
             wgpu::TextureFormat::Rgb10a2Unorm
