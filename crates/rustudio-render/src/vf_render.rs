@@ -369,11 +369,14 @@ impl Renderer {
                 bind_group_layouts: &[Some(&layout)],
                 immediate_size: 0,
             });
-            crate::log_shader_naga("viewport frame blit", BLIT);
+            let blit_src = crate::shader_lab::resolve_shader_source("vf_blit", BLIT).source;
+            crate::log_shader_naga("viewport frame blit", &blit_src);
+            crate::shader_lab::log_module_begin("vf_blit", "viewport frame blit");
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("viewport frame blit"),
-                source: wgpu::ShaderSource::Wgsl(BLIT.into()),
+                source: wgpu::ShaderSource::Wgsl(blit_src.into()),
             });
+            crate::shader_lab::log_module_end("vf_blit", "viewport frame blit");
             let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("viewport frame blit"),
                 layout: Some(&pl),

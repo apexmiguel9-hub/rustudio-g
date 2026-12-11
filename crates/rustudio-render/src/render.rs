@@ -3053,13 +3053,18 @@ impl ViewportPipelines {
     ) -> Self {
         let source = shader_source_opt(reduced, tight, storage_lights, full_mat, probe_bgl.is_some())
             .replace("const VIEWPORT_SAMPLES: i32 = 4;", &format!("const VIEWPORT_SAMPLES: i32 = {samples};"));
-        let spec_base = std::sync::Arc::new(crate::gpu_caps::shader_for(device, &if samples == 1 { single_sample_shader(source) } else { source }));
+        let spec_base_src = crate::gpu_caps::shader_for(device, &if samples == 1 { single_sample_shader(source) } else { source });
         let shader_label = if probe_bgl.is_some() { "viewport pixel probe" } else { "viewport color and depth" };
+        let shader_id = if probe_bgl.is_some() { "viewport_probe" } else { "viewport_color_depth" };
+        let spec_base_src = crate::shader_lab::resolve_shader_source(shader_id, &spec_base_src).source;
+        let spec_base = std::sync::Arc::new(spec_base_src);
         crate::log_shader_naga(shader_label, spec_base.as_str());
+        crate::shader_lab::log_module_begin(shader_id, shader_label);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(shader_label),
             source: wgpu::ShaderSource::Wgsl(spec_base.as_str().into()),
         });
+        crate::shader_lab::log_module_end(shader_id, shader_label);
         let layout = if let Some(pb) = probe_bgl {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("viewport probe"),
@@ -3939,6 +3944,8 @@ fn opaque_part_pipeline_inner(
     cull: Option<wgpu::Face>,
 ) -> wgpu::RenderPipeline {
     let constants: &[(&str, f64)] = &[];
+    // Shader Lab v1: parts_specialised intentionally excluded (source varies per
+    // specialization/cull/mode; a global override would be non-deterministic). See shader_lab.rs.
     crate::log_shader_naga("parts specialised", source.as_str());
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("parts specialised"),
@@ -4414,11 +4421,14 @@ impl Renderer {
         let texture_vram_budget = caps.texture_vram_budget();
         let caps = caps.clone();
         let viewport_source = crate::gpu_caps::shader_for(device, &shader_source(reduced, tight, storage_lights, full_mat));
+        let viewport_source = crate::shader_lab::resolve_shader_source("viewport_main", &viewport_source).source;
         crate::log_shader_naga("rustudio viewport", &viewport_source);
+        crate::shader_lab::log_module_begin("viewport_main", "rustudio viewport");
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("rustudio viewport"),
             source: wgpu::ShaderSource::Wgsl(viewport_source.into()),
         });
+        crate::shader_lab::log_module_end("viewport_main", "rustudio viewport");
         let uniform_entry = wgpu::BindGroupLayoutEntry {
             binding: 0,
             visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -10206,10 +10216,7 @@ impl SunCache {
                 count: None,
             }],
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("sun cache"),
-            source: wgpu::ShaderSource::Wgsl(
-                crate::gpu_caps::shader_for(device, r#"
+        let sun_cache_src = crate::gpu_caps::shader_for(device, r#"
 @group(0) @binding(0) var cached: texture_depth_2d;
 @vertex
 fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -10220,10 +10227,14 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 fn fs(@builtin(position) p: vec4<f32>) -> @builtin(frag_depth) f32 {
     return textureLoad(cached, vec2<i32>(p.xy), 0);
 }
-"#)
-                .into(),
-            ),
+"#);
+        let sun_cache_src = crate::shader_lab::resolve_shader_source("sun_cache", &sun_cache_src).source;
+        crate::shader_lab::log_module_begin("sun_cache", "sun cache");
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("sun cache"),
+            source: wgpu::ShaderSource::Wgsl(sun_cache_src.into()),
         });
+        crate::shader_lab::log_module_end("sun_cache", "sun cache");
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("sun cache"),
             bind_group_layouts: &[Some(&bgl)],

@@ -1888,11 +1888,14 @@ impl WorldGuiPass {
             rustudio_core::mech::EVSM_BLEED_CUT,
             fx_constants(),
         );
+        let wgsl_source = crate::shader_lab::resolve_shader_source("world_gui", &wgsl_source).source;
         crate::log_shader_naga("world gui", &wgsl_source);
+        crate::shader_lab::log_module_begin("world_gui", "world gui");
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("world gui"),
             source: wgpu::ShaderSource::Wgsl(wgsl_source.into()),
         });
+        crate::shader_lab::log_module_end("world_gui", "world gui");
         let fx_buf_binding = if storage_buffers {
             wgpu::BufferBindingType::Storage { read_only: true }
         } else {
@@ -2069,12 +2072,15 @@ impl WorldGuiPass {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        crate::log_shader_naga("world gui mips", MIP_SHADER);
+        let mip_source = crate::shader_lab::resolve_shader_source("world_gui_mip", MIP_SHADER).source;
+        crate::log_shader_naga("world gui mips", &mip_source);
         log::info!("[world-gui] creating shader module 'world gui mips'");
+        crate::shader_lab::log_module_begin("world_gui_mip", "world gui mips");
         let mip_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("world gui mips"),
-            source: wgpu::ShaderSource::Wgsl(MIP_SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(mip_source.into()),
         });
+        crate::shader_lab::log_module_end("world_gui_mip", "world gui mips");
         log::info!("[world-gui] creating pipeline layout 'world gui mips'");
         let mip_bgl = tex_bgl.clone();
         let mip_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

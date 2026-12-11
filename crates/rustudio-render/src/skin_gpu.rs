@@ -143,11 +143,14 @@ impl SkinGpu {
         if !compute {
             return SkinGpu { pipeline: None, sources: HashMap::new(), jobs: HashMap::new(), due: Vec::new(), bytes: 0 };
         }
-        crate::log_shader_naga("skinning", SHADER);
+        let shader_source = crate::shader_lab::resolve_shader_source("skinning", SHADER).source;
+        crate::log_shader_naga("skinning", &shader_source);
+        crate::shader_lab::log_module_begin("skinning", "skinning");
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("skinning"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(shader_source.into()),
         });
+        crate::shader_lab::log_module_end("skinning", "skinning");
         let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("skinning"),
             layout: None,

@@ -658,11 +658,14 @@ impl PostFx {
         let noise_view = noise_tex.create_view(&Default::default());
 
         let src = crate::gpu_caps::shader_for(device, include_str!("postfx.wgsl"));
+        let src = crate::shader_lab::resolve_shader_source("postfx", &src).source;
         crate::log_shader_naga("postfx", &src);
+        crate::shader_lab::log_module_begin("postfx", "postfx");
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("postfx"),
             source: wgpu::ShaderSource::Wgsl(src.into()),
         });
+        crate::shader_lab::log_module_end("postfx", "postfx");
 
         let make_pipe = |label: &str,
                          fs: &str,
@@ -827,11 +830,14 @@ impl PostFx {
             };
             let label = if samples > 1 { "postfx depth ms" } else { "postfx depth 1x" };
             let src = crate::gpu_caps::shader_for(device, &combined);
+            let src = crate::shader_lab::resolve_shader_source("postfx_depth", &src).source;
             crate::log_shader_naga(label, &src);
+            crate::shader_lab::log_module_begin("postfx_depth", label);
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
                 source: wgpu::ShaderSource::Wgsl(src.into()),
             });
+            crate::shader_lab::log_module_end("postfx_depth", label);
             let make = |label: &str, fs: &str, format: wgpu::TextureFormat| {
                 device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some(label),

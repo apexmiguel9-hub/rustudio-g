@@ -52,6 +52,7 @@ pub mod snapshot;
 pub const SHADER_STACK_SIZE: usize = 8 * 1024 * 1024;
 
 pub mod wgui_diag;
+pub(crate) mod shader_lab;
 
 /// Compat config (legacy name). Backed by centralized `wgui_diag` startup config.
 /// Default (missing/empty config) preserves current behavior exactly.

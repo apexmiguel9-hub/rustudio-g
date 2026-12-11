@@ -327,11 +327,14 @@ impl CloudsGpu {
         let src = format!("{shader_source}\n{}", include_str!("clouds.wgsl"));
         let src = if samples == 1 { src.replace("texture_depth_multisampled_2d", "texture_depth_2d") } else { src };
         let src = crate::gpu_caps::shader_for(device, &src);
+        let src = crate::shader_lab::resolve_shader_source("clouds", &src).source;
         crate::log_shader_naga("clouds", &src);
+        crate::shader_lab::log_module_begin("clouds", "clouds");
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("clouds"),
             source: wgpu::ShaderSource::Wgsl(src.into()),
         });
+        crate::shader_lab::log_module_end("clouds", "clouds");
         use wgpu::{BindGroupLayoutEntry as E, BindingType as T, ShaderStages as S};
         let tex = |binding: u32, dim: wgpu::TextureViewDimension| E {
             binding,
