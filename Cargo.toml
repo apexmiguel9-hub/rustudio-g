@@ -146,12 +146,12 @@ draco-core = { version = "2.3", default-features = false, features = ["decoder",
 
 [patch.crates-io]
 # PowerVR BXM (Imagination 0x1010) aborts on SPIR-V debug info (OpName/OpLine/OpSource).
-# Disable DEBUG writer flag for that vendor. See apexmiguel9-hub/wgpu@5e615d45.
-wgpu = { git = "https://github.com/apexmiguel9-hub/wgpu", rev = "5e615d45c26e80085cb88373669ce059ad16b601" }
-wgpu-core = { git = "https://github.com/apexmiguel9-hub/wgpu", rev = "5e615d45c26e80085cb88373669ce059ad16b601" }
-wgpu-hal = { git = "https://github.com/apexmiguel9-hub/wgpu", rev = "5e615d45c26e80085cb88373669ce059ad16b601" }
-wgpu-types = { git = "https://github.com/apexmiguel9-hub/wgpu", rev = "5e615d45c26e80085cb88373669ce059ad16b601" }
-naga = { git = "https://github.com/apexmiguel9-hub/wgpu", rev = "5e615d45c26e80085cb88373669ce059ad16b601" }
+# PowerVR BXM-8-256 diagnostic base (DEBUG flag off) + E3-D2B stage instrumentation. See apexmiguel9-hub/wgpu@e5f7c45cb.
+wgpu = { git = "https://github.com/apexmiguel9-hub/wgpu", rev = "e5f7c45cbb36781bdd750ae22ce0b17af4c19991" }
+wgpu-core = { git = "https://github.com/apexmiguel9-hub/wgpu", rev = "e5f7c45cbb36781bdd750ae22ce0b17af4c19991" }
+wgpu-hal = { git = "https://github.com/apexmiguel9-hub/wgpu", rev = "e5f7c45cbb36781bdd750ae22ce0b17af4c19991" }
+wgpu-types = { git = "https://github.com/apexmiguel9-hub/wgpu", rev = "e5f7c45cbb36781bdd750ae22ce0b17af4c19991" }
+naga = { git = "https://github.com/apexmiguel9-hub/wgpu", rev = "e5f7c45cbb36781bdd750ae22ce0b17af4c19991" }
 rustls = { path = "vendor/rustls" }
 # Luau 745 (crates.io luau0-src 0.23.0+luau745): its compiler reuses dead
 # locals' registers, without which Place A' Weapons client (3k lines)
